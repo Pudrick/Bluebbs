@@ -15,6 +15,7 @@ class ThreadBottomBar extends StatelessWidget {
   final ThreadRecommendState recommendState;
   final bool autoProbeThreadRecommendStatusEnabled;
   final bool hasFavorated;
+  final VoidCallback? onFavoriteTap;
   final String threadTid;
   final String threadTitle;
   final bool isOnlyOpMode;
@@ -32,6 +33,7 @@ class ThreadBottomBar extends StatelessWidget {
     required this.recommendState,
     required this.autoProbeThreadRecommendStatusEnabled,
     required this.hasFavorated,
+    this.onFavoriteTap,
     required this.threadTid,
     required this.threadTitle,
     this.isOnlyOpMode = false,
@@ -164,9 +166,10 @@ class ThreadBottomBar extends StatelessWidget {
       _ThreadBottomBarActionSpec(
         id: 'favorite',
         icon: hasFavorated ? Icons.star : Icons.star_outline,
-        label: '收藏',
+        label: hasFavorated ? '已收藏' : '收藏',
         selected: hasFavorated,
-        onTap: () {},
+        enabled: onFavoriteTap != null,
+        onTap: onFavoriteTap,
       ),
       if (onDislikeTap != null)
         _ThreadBottomBarActionSpec(

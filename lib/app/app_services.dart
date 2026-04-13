@@ -11,6 +11,8 @@ import 'package:bluefish/services/thread/reply_page_locator_cache_service.dart';
 import 'package:bluefish/services/thread/reply_page_locator_service.dart';
 import 'package:bluefish/services/thread/thread_detail_service.dart';
 import 'package:bluefish/services/thread/thread_gift_service.dart';
+import 'package:bluefish/services/thread/thread_collect_action_service.dart';
+import 'package:bluefish/services/thread/thread_collect_status_service.dart';
 import 'package:bluefish/services/thread/thread_list_service.dart';
 import 'package:bluefish/services/thread/thread_recommend_action_service.dart';
 import 'package:bluefish/services/thread/thread_report_service.dart';
@@ -27,6 +29,8 @@ class AppServices {
   final ReplyPageLocatorCacheService replyPageLocatorCacheService;
   final ThreadDetailService threadDetailService;
   final ThreadGiftService threadGiftService;
+  final ThreadCollectActionService threadCollectActionService;
+  final ThreadCollectStatusService threadCollectStatusService;
   final ThreadRecommendActionService threadRecommendActionService;
   final ThreadReportService threadReportService;
   final ReplyPageLocatorService replyPageLocatorService;
@@ -48,6 +52,8 @@ class AppServices {
     required this.replyPageLocatorCacheService,
     required this.threadDetailService,
     required this.threadGiftService,
+    required this.threadCollectActionService,
+    required this.threadCollectStatusService,
     required this.threadRecommendActionService,
     required this.threadReportService,
     required this.replyPageLocatorService,
@@ -86,6 +92,12 @@ class AppServices {
       replyPageLocatorCacheService: cacheService,
       threadDetailService: threadDetailService,
       threadGiftService: ThreadGiftService(client: httpClient),
+      threadCollectActionService: ThreadCollectActionService(
+        client: httpClient,
+      ),
+      threadCollectStatusService: ThreadCollectStatusService(
+        client: httpClient,
+      ),
       threadRecommendActionService: ThreadRecommendActionService(
         client: httpClient,
       ),

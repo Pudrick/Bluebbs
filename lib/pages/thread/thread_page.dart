@@ -9,6 +9,8 @@ import 'package:bluefish/router/app_routes.dart';
 import 'package:bluefish/router/auth_guard.dart';
 import 'package:bluefish/services/thread/reply_light_action_service.dart';
 import 'package:bluefish/services/thread/reply_light_record_service.dart';
+import 'package:bluefish/services/thread/thread_collect_action_service.dart';
+import 'package:bluefish/services/thread/thread_collect_status_service.dart';
 import 'package:bluefish/services/thread/thread_detail_service.dart';
 import 'package:bluefish/services/thread/thread_gift_service.dart';
 import 'package:bluefish/services/thread/thread_recommend_action_service.dart';
@@ -162,6 +164,10 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
   bool _quickActionSyncScheduled = false;
   bool _targetLocateScheduled = false;
   int _targetLocateAttempts = 0;
+  bool? _threadCollectStatus;
+  bool _isThreadCollectStatusChecking = false;
+  String? _threadCollectStatusHydratedTid;
+  bool _didAttemptAutomaticThreadCollectStatusProbe = false;
   ThreadRecommendState _threadRecommendState = ThreadRecommendState.unknown;
   String? _threadRecommendHydratedTid;
   bool _didAttemptAutomaticThreadRecommendProbe = false;
@@ -556,6 +562,129 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
       ..showSnackBar(
         SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
       );
+  }
+
+  void _ensureThreadCollectStatusHydrated({required String tid}) {
+    if (_threadCollectStatusHydratedTid == tid) {
+      return;
+    }
+
+    _threadCollectStatusHydratedTid = tid;
+    _didAttemptAutomaticThreadCollectStatusProbe = false;
+    _threadCollectStatus = null;
+    _isThreadCollectStatusChecking = false;
+  }
+
+  void _maybeScheduleAutomaticThreadCollectStatusProbe({
+    required String tid,
+    required ThreadCollectStatusService threadCollectStatusService,
+  }) {
+    if (_didAttemptAutomaticThreadCollectStatusProbe ||
+        _threadCollectStatusHydratedTid != tid ||
+        _threadCollectStatus != null ||
+        _isThreadCollectStatusChecking) {
+      return;
+    }
+
+    _didAttemptAutomaticThreadCollectStatusProbe = true;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          _threadCollectStatusHydratedTid != tid ||
+          _threadCollectStatus != null ||
+          _isThreadCollectStatusChecking) {
+        return;
+      }
+
+      unawaited(
+        _probeThreadCollectStatus(
+          tid: tid,
+          threadCollectStatusService: threadCollectStatusService,
+        ),
+      );
+    });
+  }
+
+  Future<void> _probeThreadCollectStatus({
+    required String tid,
+    required ThreadCollectStatusService threadCollectStatusService,
+  }) async {
+    if (_isThreadCollectStatusChecking ||
+        _threadCollectStatusHydratedTid != tid) {
+      return;
+    }
+
+    setState(() {
+      _isThreadCollectStatusChecking = true;
+    });
+
+    final result = await threadCollectStatusService.getThreadCollectStatus(
+      tid: tid,
+    );
+
+    if (!mounted || _threadCollectStatusHydratedTid != tid) {
+      return;
+    }
+
+    setState(() {
+      _isThreadCollectStatusChecking = false;
+      if (result.isSuccess) {
+        _threadCollectStatus = result.dataOrNull;
+      }
+    });
+  }
+
+  Future<void> _handleThreadFavoriteTap({
+    required bool isLoggedIn,
+    required String tid,
+    required ThreadCollectActionService threadCollectActionService,
+  }) async {
+    if (_isThreadCollectStatusChecking ||
+        _threadCollectStatusHydratedTid != tid) {
+      return;
+    }
+
+    if (!isLoggedIn) {
+      _showTransientSnackBar('请先登录后再收藏');
+      return;
+    }
+
+    final previousState = _threadCollectStatus;
+    final shouldUncollect = previousState == true;
+    final targetState = !shouldUncollect;
+
+    setState(() {
+      _isThreadCollectStatusChecking = true;
+      _threadCollectStatus = targetState;
+    });
+
+    final result = shouldUncollect
+        ? await threadCollectActionService.uncollectThread(tid: tid)
+        : await threadCollectActionService.collectThread(tid: tid);
+
+    if (!mounted || _threadCollectStatusHydratedTid != tid) {
+      return;
+    }
+
+    if (result.isSuccess) {
+      setState(() {
+        _isThreadCollectStatusChecking = false;
+        _threadCollectStatus = targetState;
+      });
+      return;
+    }
+
+    setState(() {
+      _isThreadCollectStatusChecking = false;
+      _threadCollectStatus = previousState;
+    });
+
+    final message = result.message?.trim();
+    _showTransientSnackBar(
+      message == null || message.isEmpty
+          ? (shouldUncollect ? '取消收藏失败，请稍后重试。' : '收藏失败，请稍后重试。')
+          : message,
+    );
   }
 
   void _ensureThreadRecommendStateHydrated({
@@ -1623,6 +1752,10 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
     final replyLightActionService = context.read<ReplyLightActionService>();
     final replyLightRecordService = context.read<ReplyLightRecordService>();
     final threadGiftService = context.read<ThreadGiftService>();
+    final threadCollectActionService = context
+        .read<ThreadCollectActionService>();
+    final threadCollectStatusService = context
+        .read<ThreadCollectStatusService>();
     final threadRecommendActionService = context
         .read<ThreadRecommendActionService>();
     final threadReportService = context.read<ThreadReportService>();
@@ -1708,6 +1841,11 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
         final trackedReplyPids = _trackedReplyPids(
           currentPage: viewModel.currentPage,
           data: data,
+        );
+        _ensureThreadCollectStatusHydrated(tid: viewModel.tid);
+        _maybeScheduleAutomaticThreadCollectStatusProbe(
+          tid: viewModel.tid,
+          threadCollectStatusService: threadCollectStatusService,
         );
         _ensureThreadRecommendStateHydrated(
           tid: viewModel.tid,
@@ -2278,7 +2416,17 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
                     recommendState: _threadRecommendState,
                     autoProbeThreadRecommendStatusEnabled:
                         autoProbeThreadRecommendStatus,
-                    hasFavorated: false,
+                    hasFavorated: _threadCollectStatus ?? false,
+                    onFavoriteTap: () {
+                      unawaited(
+                        _handleThreadFavoriteTap(
+                          isLoggedIn: isCurrentUserLoggedIn,
+                          tid: viewModel.tid,
+                          threadCollectActionService:
+                              threadCollectActionService,
+                        ),
+                      );
+                    },
                     threadTid: viewModel.tid,
                     threadTitle: data.mainFloor.title,
                     actionAreaRightReserveWidth: actionAreaRightReserveWidth,

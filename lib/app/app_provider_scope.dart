@@ -18,6 +18,8 @@ import 'package:bluefish/services/thread/reply_page_locator_cache_service.dart';
 import 'package:bluefish/services/thread/reply_page_locator_service.dart';
 import 'package:bluefish/services/thread/thread_detail_service.dart';
 import 'package:bluefish/services/thread/thread_gift_service.dart';
+import 'package:bluefish/services/thread/thread_collect_action_service.dart';
+import 'package:bluefish/services/thread/thread_collect_status_service.dart';
 import 'package:bluefish/services/thread/thread_list_service.dart';
 import 'package:bluefish/services/thread/thread_recommend_action_service.dart';
 import 'package:bluefish/services/thread/thread_report_service.dart';
@@ -68,6 +70,12 @@ class AppProviderScope extends StatelessWidget {
           value: appServices.threadDetailService,
         ),
         Provider<ThreadGiftService>.value(value: appServices.threadGiftService),
+        Provider<ThreadCollectActionService>.value(
+          value: appServices.threadCollectActionService,
+        ),
+        Provider<ThreadCollectStatusService>.value(
+          value: appServices.threadCollectStatusService,
+        ),
         Provider<ThreadRecommendActionService>.value(
           value: appServices.threadRecommendActionService,
         ),
