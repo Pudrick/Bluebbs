@@ -178,7 +178,9 @@ class ThreadDetailViewModel extends ChangeNotifier {
         if (data.topicId != mainTopicID) {
           _data = null;
           _errorMessage = null;
-          _pendingInterceptMessage = utf8.decode(base64Decode("5LuF5pSv5oyB5omT5byA5bSp54mI"));
+          _pendingInterceptMessage = utf8.decode(
+            base64Decode("5LuF5pSv5oyB5omT5byA5bSp54mI"),
+          );
           _state = ThreadDetailState.error;
           return;
         }

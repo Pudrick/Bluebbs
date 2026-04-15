@@ -17,6 +17,7 @@ import 'package:bluefish/services/thread/thread_list_service.dart';
 import 'package:bluefish/services/thread/thread_recommend_action_service.dart';
 import 'package:bluefish/services/thread/thread_report_service.dart';
 import 'package:bluefish/services/thread/thread_reply_service.dart';
+import 'package:bluefish/services/thread/thread_search_service.dart';
 import 'package:bluefish/services/user_home/current_user_profile_service.dart';
 import 'package:bluefish/services/user_home/user_home_service.dart';
 import 'package:bluefish/services/vote/vote_service.dart';
@@ -35,6 +36,7 @@ class AppServices {
   final ThreadReportService threadReportService;
   final ReplyPageLocatorService replyPageLocatorService;
   final ThreadListService threadListService;
+  final ThreadSearchService threadSearchService;
   final ThreadReplyService threadReplyService;
   final UserHomeService userHomeService;
   final CurrentUserProfileHttpService currentUserProfileHttpService;
@@ -58,6 +60,7 @@ class AppServices {
     required this.threadReportService,
     required this.replyPageLocatorService,
     required this.threadListService,
+    required this.threadSearchService,
     required this.threadReplyService,
     required this.userHomeService,
     required this.currentUserProfileHttpService,
@@ -109,6 +112,7 @@ class AppServices {
         shouldWriteJumpLogs: () => settingsViewModel.settings.generateJumpLogs,
       ),
       threadListService: ThreadListService(client: httpClient),
+      threadSearchService: ThreadSearchService(client: httpClient),
       threadReplyService: ThreadReplyService(client: httpClient),
       userHomeService: UserHomeService(client: httpClient),
       currentUserProfileHttpService: CurrentUserProfileHttpService(

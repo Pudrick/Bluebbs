@@ -6,7 +6,24 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 class TopBar extends StatelessWidget implements PreferredSizeWidget {
-  const TopBar({super.key});
+  final bool isSearchExpanded;
+  final bool isSearchResultMode;
+  final VoidCallback onSearchTap;
+  final VoidCallback onDismissSearch;
+  final ValueChanged<String> onSearchSubmitted;
+  final TextEditingController searchTextController;
+  final FocusNode searchFocusNode;
+
+  const TopBar({
+    super.key,
+    required this.isSearchExpanded,
+    required this.isSearchResultMode,
+    required this.onSearchTap,
+    required this.onDismissSearch,
+    required this.onSearchSubmitted,
+    required this.searchTextController,
+    required this.searchFocusNode,
+  });
 
   Future<void> _handlePinnedShortcutTap(BuildContext context) async {
     await pinnedThreadShortcutStore.ensureInitialized();
@@ -175,9 +192,112 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
     );
   }
 
+  Widget _buildDismissibleRegion({
+    required Widget child,
+    required double dimmedOpacity,
+    required bool shouldDim,
+  }) {
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        IgnorePointer(
+          ignoring: shouldDim,
+          child: AnimatedOpacity(
+            duration: const Duration(milliseconds: 160),
+            curve: Curves.easeOut,
+            opacity: shouldDim ? dimmedOpacity : 1,
+            child: child,
+          ),
+        ),
+        if (shouldDim)
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onDismissSearch,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildSearchSlot(
+    BuildContext context, {
+    required bool compact,
+    required double slotWidth,
+  }) {
+    return SizedBox(
+      width: slotWidth,
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: _SearchShortcutButton(
+          key: const ValueKey('thread-list-search-button'),
+          compact: compact,
+          onTap: onSearchTap,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCollapsedControlRow(
+    BuildContext context,
+    ThreadListViewModel titleList,
+    ColorScheme colorScheme, {
+    required bool compactPinnedShortcut,
+    required double pinnedSlotWidth,
+    required bool hasPinnedThreads,
+    required bool shouldDimControls,
+  }) {
+    return Row(
+      key: const ValueKey('thread-list-control-row-collapsed'),
+      children: [
+        SizedBox(
+          width: pinnedSlotWidth,
+          child: _buildDismissibleRegion(
+            dimmedOpacity: 0.2,
+            shouldDim: shouldDimControls,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: _PinnedShortcutButton(
+                compact: compactPinnedShortcut,
+                active: hasPinnedThreads,
+                onTap: () async {
+                  await _handlePinnedShortcutTap(context);
+                },
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: _buildDismissibleRegion(
+            dimmedOpacity: 0.28,
+            shouldDim: shouldDimControls,
+            child: _buildCenterControl(context, titleList, colorScheme),
+          ),
+        ),
+        _buildSearchSlot(
+          context,
+          compact: compactPinnedShortcut,
+          slotWidth: pinnedSlotWidth,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildExpandedSearchRow() {
+    return _TopBarSearchField(
+      key: const ValueKey('thread-list-control-row-expanded'),
+      controller: searchTextController,
+      focusNode: searchFocusNode,
+      onClose: onDismissSearch,
+      onSubmitted: onSearchSubmitted,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final shouldDimControls = isSearchExpanded && !isSearchResultMode;
+    final preferredHeight = isSearchResultMode ? 70.0 : 126.0;
 
     pinnedThreadShortcutStore.ensureInitialized();
 
@@ -186,9 +306,16 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
       toolbarHeight: 0,
       scrolledUnderElevation: 0,
       bottom: PreferredSize(
-        preferredSize: const Size.fromHeight(126),
+        preferredSize: Size.fromHeight(preferredHeight),
         child: Consumer<ThreadListViewModel>(
           builder: (context, titleList, child) {
+            if (isSearchResultMode) {
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: _buildExpandedSearchRow(),
+              );
+            }
+
             final currentBoardIndex = ThreadListBoard.values.indexOf(
               titleList.currentBoard,
             );
@@ -210,38 +337,45 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
                     return Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        TabBar(
-                          indicatorSize: TabBarIndicatorSize.label,
-                          indicatorWeight: 3,
-                          dividerColor: colorScheme.outlineVariant.withValues(
-                            alpha: 0.45,
+                        _buildDismissibleRegion(
+                          dimmedOpacity: 0.42,
+                          shouldDim: shouldDimControls,
+                          child: TabBar(
+                            indicatorSize: TabBarIndicatorSize.label,
+                            indicatorWeight: 3,
+                            dividerColor: colorScheme.outlineVariant.withValues(
+                              alpha: 0.45,
+                            ),
+                            tabs: const [
+                              Tab(
+                                height: 56,
+                                iconMargin: EdgeInsets.only(bottom: 1),
+                                icon: Icon(Icons.dashboard_outlined, size: 18),
+                                text: '主版',
+                              ),
+                              Tab(
+                                height: 56,
+                                iconMargin: EdgeInsets.only(bottom: 1),
+                                icon: Icon(Icons.movie_outlined, size: 18),
+                                text: '剧场',
+                              ),
+                              Tab(
+                                height: 56,
+                                iconMargin: EdgeInsets.only(bottom: 1),
+                                icon: Icon(
+                                  Icons.auto_awesome_outlined,
+                                  size: 18,
+                                ),
+                                text: '精华',
+                              ),
+                            ],
+                            onTap: (index) {
+                              final targetBoard = ThreadListBoard.values[index];
+                              if (targetBoard != titleList.currentBoard) {
+                                titleList.setBoard(targetBoard);
+                              }
+                            },
                           ),
-                          tabs: const [
-                            Tab(
-                              height: 56,
-                              iconMargin: EdgeInsets.only(bottom: 1),
-                              icon: Icon(Icons.dashboard_outlined, size: 18),
-                              text: '主版',
-                            ),
-                            Tab(
-                              height: 56,
-                              iconMargin: EdgeInsets.only(bottom: 1),
-                              icon: Icon(Icons.movie_outlined, size: 18),
-                              text: '剧场',
-                            ),
-                            Tab(
-                              height: 56,
-                              iconMargin: EdgeInsets.only(bottom: 1),
-                              icon: Icon(Icons.auto_awesome_outlined, size: 18),
-                              text: '精华',
-                            ),
-                          ],
-                          onTap: (index) {
-                            final targetBoard = ThreadListBoard.values[index];
-                            if (targetBoard != titleList.currentBoard) {
-                              titleList.setBoard(targetBoard);
-                            }
-                          },
                         ),
                         const SizedBox(height: 10),
                         AnimatedBuilder(
@@ -250,30 +384,33 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
                             final bool hasPinnedThreads =
                                 pinnedThreadShortcutStore.shortcuts.isNotEmpty;
 
-                            return Row(
-                              children: [
-                                SizedBox(
-                                  width: pinnedSlotWidth,
-                                  child: Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: _PinnedShortcutButton(
-                                      compact: compactPinnedShortcut,
-                                      active: hasPinnedThreads,
-                                      onTap: () async {
-                                        await _handlePinnedShortcutTap(context);
-                                      },
+                            return AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 220),
+                              switchInCurve: Curves.easeOutCubic,
+                              switchOutCurve: Curves.easeInCubic,
+                              transitionBuilder: (child, animation) {
+                                return FadeTransition(
+                                  opacity: animation,
+                                  child: SizeTransition(
+                                    sizeFactor: animation,
+                                    axis: Axis.horizontal,
+                                    axisAlignment: 1,
+                                    child: child,
+                                  ),
+                                );
+                              },
+                              child: isSearchExpanded
+                                  ? _buildExpandedSearchRow()
+                                  : _buildCollapsedControlRow(
+                                      context,
+                                      titleList,
+                                      colorScheme,
+                                      compactPinnedShortcut:
+                                          compactPinnedShortcut,
+                                      pinnedSlotWidth: pinnedSlotWidth,
+                                      hasPinnedThreads: hasPinnedThreads,
+                                      shouldDimControls: shouldDimControls,
                                     ),
-                                  ),
-                                ),
-                                Expanded(
-                                  child: _buildCenterControl(
-                                    context,
-                                    titleList,
-                                    colorScheme,
-                                  ),
-                                ),
-                                SizedBox(width: pinnedSlotWidth),
-                              ],
                             );
                           },
                         ),
@@ -290,7 +427,7 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
   }
 
   @override
-  Size get preferredSize => const Size.fromHeight(126);
+  Size get preferredSize => Size.fromHeight(isSearchResultMode ? 70 : 126);
 }
 
 class _PinnedShortcutButton extends StatelessWidget {
@@ -342,6 +479,144 @@ class _PinnedShortcutButton extends StatelessWidget {
               ],
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SearchShortcutButton extends StatelessWidget {
+  final bool compact;
+  final VoidCallback onTap;
+
+  const _SearchShortcutButton({
+    super.key,
+    required this.compact,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Tooltip(
+      message: '搜索贴子',
+      child: Material(
+        color: colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(999),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 10 : 12,
+              vertical: 8,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.search_rounded,
+                  size: 16,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+                if (!compact) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    '搜索',
+                    style: textTheme.labelLarge?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TopBarSearchField extends StatelessWidget {
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final VoidCallback onClose;
+  final ValueChanged<String> onSubmitted;
+
+  const _TopBarSearchField({
+    super.key,
+    required this.controller,
+    required this.focusNode,
+    required this.onClose,
+    required this.onSubmitted,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final borderRadius = BorderRadius.circular(14);
+    final border = OutlineInputBorder(
+      borderRadius: borderRadius,
+      gapPadding: 6,
+      borderSide: BorderSide(color: colorScheme.outlineVariant),
+    );
+
+    return Semantics(
+      textField: true,
+      label: '搜索贴子输入框',
+      child: SizedBox(
+        width: double.infinity,
+        child: TextField(
+          controller: controller,
+          focusNode: focusNode,
+          maxLines: 1,
+          textInputAction: TextInputAction.search,
+          autocorrect: false,
+          enableSuggestions: false,
+          style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurface),
+          decoration: InputDecoration(
+            labelText: '搜索',
+            hintText: '输入关键词',
+            floatingLabelBehavior: FloatingLabelBehavior.auto,
+            isDense: true,
+            filled: true,
+            fillColor: colorScheme.surfaceContainerHighest,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 11,
+            ),
+            enabledBorder: border,
+            border: border,
+            focusedBorder: border.copyWith(
+              borderSide: BorderSide(color: colorScheme.primary, width: 1.4),
+            ),
+            labelStyle: textTheme.bodyMedium?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
+            floatingLabelStyle: textTheme.labelMedium?.copyWith(
+              color: colorScheme.primary,
+              fontWeight: FontWeight.w600,
+            ),
+            hintStyle: textTheme.bodyMedium?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
+            prefixIcon: Icon(
+              Icons.search_rounded,
+              size: 18,
+              color: colorScheme.onSurfaceVariant,
+            ),
+            suffixIcon: IconButton(
+              tooltip: '收起搜索',
+              visualDensity: VisualDensity.compact,
+              onPressed: onClose,
+              icon: const Icon(Icons.close_rounded, size: 18),
+            ),
+          ),
+          onSubmitted: onSubmitted,
         ),
       ),
     );

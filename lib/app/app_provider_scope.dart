@@ -24,6 +24,7 @@ import 'package:bluefish/services/thread/thread_list_service.dart';
 import 'package:bluefish/services/thread/thread_recommend_action_service.dart';
 import 'package:bluefish/services/thread/thread_report_service.dart';
 import 'package:bluefish/services/thread/thread_reply_service.dart';
+import 'package:bluefish/services/thread/thread_search_service.dart';
 import 'package:bluefish/services/user_home/current_user_profile_service.dart';
 import 'package:bluefish/services/user_home/user_home_service.dart';
 import 'package:bluefish/services/vote/vote_service.dart';
@@ -86,6 +87,9 @@ class AppProviderScope extends StatelessWidget {
           value: appServices.replyPageLocatorService,
         ),
         Provider<ThreadListService>.value(value: appServices.threadListService),
+        Provider<ThreadSearchService>.value(
+          value: appServices.threadSearchService,
+        ),
         Provider<ThreadReplyService>.value(
           value: appServices.threadReplyService,
         ),
