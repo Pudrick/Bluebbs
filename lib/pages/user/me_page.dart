@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bluefish/auth/current_user_identity_controller.dart';
 import 'package:bluefish/router/app_routes.dart';
 import 'package:bluefish/services/thread/thread_gift_service.dart';
@@ -513,9 +515,15 @@ class _HcoinAssetCard extends StatefulWidget {
 }
 
 class _HcoinAssetCardState extends State<_HcoinAssetCard> {
+  static const Duration _receiveSuccessHintDuration = Duration(
+    milliseconds: 1600,
+  );
+
   int? _hcoinBalance;
   bool _isRefreshing = false;
   bool _isReceiving = false;
+  Timer? _receiveSuccessHintTimer;
+  _HcoinReceiveStatusState? _receiveSuccessStatus;
 
   String get _balanceDisplay => _hcoinBalance?.toString() ?? '--';
 
@@ -627,8 +635,8 @@ class _HcoinAssetCardState extends State<_HcoinAssetCard> {
     }
 
     final receiveSucceeded = receiveResult.isSuccess;
-    final snackBarMessage = receiveResult.when<String>(
-      success: (_) => '获取成功',
+    final failureMessage = receiveResult.when<String?>(
+      success: (_) => null,
       failure: (message, exception) => message,
     );
 
@@ -641,9 +649,14 @@ class _HcoinAssetCardState extends State<_HcoinAssetCard> {
       if (!mounted) {
         return;
       }
+
+      _showReceiveSuccessHint('领取成功');
+      return;
     }
 
-    _showSnackBar(snackBarMessage);
+    if (failureMessage?.isNotEmpty ?? false) {
+      _showSnackBar(failureMessage!);
+    }
   }
 
   bool _ensureReadyForAuthenticatedAction() {
@@ -653,6 +666,31 @@ class _HcoinAssetCardState extends State<_HcoinAssetCard> {
 
     context.pushLogin();
     return false;
+  }
+
+  void _showReceiveSuccessHint(String message) {
+    final normalizedMessage = message.trim();
+    if (normalizedMessage.isEmpty) {
+      return;
+    }
+
+    _receiveSuccessHintTimer?.cancel();
+
+    setState(() {
+      _receiveSuccessStatus = _HcoinReceiveStatusState(
+        message: normalizedMessage,
+      );
+    });
+
+    _receiveSuccessHintTimer = Timer(_receiveSuccessHintDuration, () {
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        _receiveSuccessStatus = null;
+      });
+    });
   }
 
   void _showSnackBar(String message, {double? width}) {
@@ -668,6 +706,12 @@ class _HcoinAssetCardState extends State<_HcoinAssetCard> {
           width: resolvedWidth,
         ),
       );
+  }
+
+  @override
+  void dispose() {
+    _receiveSuccessHintTimer?.cancel();
+    super.dispose();
   }
 
   @override
@@ -721,6 +765,34 @@ class _HcoinAssetCardState extends State<_HcoinAssetCard> {
                         ),
                       ),
                     ),
+                  ),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 220),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    transitionBuilder: (child, animation) {
+                      final offset = Tween<Offset>(
+                        begin: const Offset(0.08, 0),
+                        end: Offset.zero,
+                      ).animate(animation);
+                      return FadeTransition(
+                        opacity: animation,
+                        child: SlideTransition(position: offset, child: child),
+                      );
+                    },
+                    child: _receiveSuccessStatus == null
+                        ? const SizedBox(
+                            key: ValueKey('me-hcoin-receive-status-empty'),
+                          )
+                        : Padding(
+                            key: const ValueKey(
+                              'me-hcoin-receive-status-success',
+                            ),
+                            padding: const EdgeInsets.only(right: 8, top: 6),
+                            child: _HcoinReceiveStatusBadge(
+                              statusState: _receiveSuccessStatus!,
+                            ),
+                          ),
                   ),
                   IconButton.filledTonal(
                     key: const ValueKey('me-hcoin-refresh-button'),
@@ -785,6 +857,56 @@ class _HcoinAssetCardState extends State<_HcoinAssetCard> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _HcoinReceiveStatusState {
+  final String message;
+
+  const _HcoinReceiveStatusState({required this.message});
+}
+
+class _HcoinReceiveStatusBadge extends StatelessWidget {
+  final _HcoinReceiveStatusState statusState;
+
+  const _HcoinReceiveStatusBadge({required this.statusState});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 180),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: colorScheme.tertiaryContainer,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: colorScheme.tertiary.withValues(alpha: 0.24)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.check_circle_rounded,
+            size: 16,
+            color: colorScheme.onTertiaryContainer,
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              statusState.message,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: textTheme.labelMedium?.copyWith(
+                color: colorScheme.onTertiaryContainer,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

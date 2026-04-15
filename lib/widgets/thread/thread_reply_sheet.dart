@@ -455,119 +455,132 @@ class _ThreadReplySheetState extends State<ThreadReplySheet> {
             )
             .toDouble();
 
-        return Padding(
-          padding: const EdgeInsets.only(top: 12),
-          child: Align(
-            alignment: Alignment.bottomCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 720),
-              child: AnimatedContainer(
-                duration: _isHandleDragging
-                    ? Duration.zero
-                    : _kSheetSettleDuration,
-                curve: Curves.easeOutCubic,
-                width: double.infinity,
-                height: sheetHeight,
-                child: Material(
-                  key: const ValueKey('thread-reply-sheet'),
-                  color: colorScheme.surfaceContainerLow,
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(28),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => Navigator.of(context).maybePop(),
+          child: Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {},
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 720),
+                  child: AnimatedContainer(
+                    duration: _isHandleDragging
+                        ? Duration.zero
+                        : _kSheetSettleDuration,
+                    curve: Curves.easeOutCubic,
+                    width: double.infinity,
+                    height: sheetHeight,
+                    child: Material(
+                      key: const ValueKey('thread-reply-sheet'),
                       color: colorScheme.surfaceContainerLow,
                       borderRadius: const BorderRadius.vertical(
                         top: Radius.circular(28),
                       ),
-                      border: Border.all(
-                        color: colorScheme.outlineVariant.withValues(
-                          alpha: 0.42,
-                        ),
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.16),
-                          blurRadius: 28,
-                          offset: const Offset(0, -8),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: _buildDragHandle(
-                            colorScheme: colorScheme,
-                            availableHeight: availableHeight,
+                      clipBehavior: Clip.antiAlias,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: colorScheme.surfaceContainerLow,
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(28),
                           ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
-                          child: Row(
-                            children: [
-                              SizedBox(
-                                width: 40,
-                                height: 40,
-                                child: canGoBack
-                                    ? IconButton(
-                                        key: const ValueKey(
-                                          'thread-reply-sheet-back',
-                                        ),
-                                        tooltip: '返回上一层',
-                                        onPressed: _handleBack,
-                                        icon: const Icon(
-                                          Icons.arrow_back_rounded,
-                                        ),
-                                      )
-                                    : null,
-                              ),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      canGoBack ? '查看回复' : '回复列表',
-                                      style: textTheme.titleMedium?.copyWith(
-                                        color: colorScheme.onSurface,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      _buildHeaderSubtitle(currentNode),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: textTheme.bodySmall?.copyWith(
-                                        color: colorScheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              IconButton(
-                                key: const ValueKey('thread-reply-sheet-close'),
-                                tooltip: '关闭',
-                                onPressed: () => Navigator.of(context).pop(),
-                                icon: const Icon(Icons.close_rounded),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Expanded(
-                          child: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 180),
-                            switchInCurve: Curves.easeOutCubic,
-                            switchOutCurve: Curves.easeInCubic,
-                            child: _buildSheetBody(
-                              currentNode,
-                              viewerPuid: currentUserPuid,
-                              threadGiftService: threadGiftService,
+                          border: Border.all(
+                            color: colorScheme.outlineVariant.withValues(
+                              alpha: 0.42,
                             ),
                           ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.16),
+                              blurRadius: 28,
+                              offset: const Offset(0, -8),
+                            ),
+                          ],
                         ),
-                      ],
+                        child: Column(
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: _buildDragHandle(
+                                colorScheme: colorScheme,
+                                availableHeight: availableHeight,
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+                              child: Row(
+                                children: [
+                                  SizedBox(
+                                    width: 40,
+                                    height: 40,
+                                    child: canGoBack
+                                        ? IconButton(
+                                            key: const ValueKey(
+                                              'thread-reply-sheet-back',
+                                            ),
+                                            tooltip: '返回上一层',
+                                            onPressed: _handleBack,
+                                            icon: const Icon(
+                                              Icons.arrow_back_rounded,
+                                            ),
+                                          )
+                                        : null,
+                                  ),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          canGoBack ? '查看回复' : '回复列表',
+                                          style: textTheme.titleMedium
+                                              ?.copyWith(
+                                                color: colorScheme.onSurface,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          _buildHeaderSubtitle(currentNode),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: textTheme.bodySmall?.copyWith(
+                                            color: colorScheme.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  IconButton(
+                                    key: const ValueKey(
+                                      'thread-reply-sheet-close',
+                                    ),
+                                    tooltip: '关闭',
+                                    onPressed: () =>
+                                        Navigator.of(context).pop(),
+                                    icon: const Icon(Icons.close_rounded),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Expanded(
+                              child: AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 180),
+                                switchInCurve: Curves.easeOutCubic,
+                                switchOutCurve: Curves.easeInCubic,
+                                child: _buildSheetBody(
+                                  currentNode,
+                                  viewerPuid: currentUserPuid,
+                                  threadGiftService: threadGiftService,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),

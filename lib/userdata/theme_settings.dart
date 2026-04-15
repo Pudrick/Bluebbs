@@ -3,6 +3,9 @@ import 'package:bluefish/theme/bluefish_semantic_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+const double _snackBarMaxWidth = 480;
+const EdgeInsets _snackBarInsetPadding = EdgeInsets.fromLTRB(16, 0, 16, 12);
+
 ThemeData initUserThemeSettings() {
   return buildAppTheme(AppSettings.defaults, brightness: Brightness.light);
 }
@@ -26,6 +29,11 @@ ThemeData buildAppTheme(
   return baseTheme.copyWith(
     textTheme: scaledTextTheme,
     primaryTextTheme: _scaleTextTheme(baseTheme.primaryTextTheme, settings),
+    snackBarTheme: const SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      width: _snackBarMaxWidth,
+      insetPadding: _snackBarInsetPadding,
+    ),
     extensions: <ThemeExtension<dynamic>>[
       BluefishSemanticColors.fromScheme(colorScheme),
     ],
