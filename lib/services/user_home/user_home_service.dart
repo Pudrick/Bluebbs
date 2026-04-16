@@ -117,6 +117,73 @@ class UserHomeService {
     );
   }
 
+  Future<
+    ({
+      List<UserHomeThreadTitle> threads,
+      int rawCount,
+      int totalElements,
+      int page,
+      int pageSize,
+      int totalPage,
+    })
+  >
+  loadFavoritesPage({required String authorEuid, required int page}) async {
+    final baseUrl = Uri.parse(
+      'https://bbs.hupu.com/pcmapi/pc/space/v1/getFavoritesList',
+    );
+    final threadAPI = baseUrl.replace(
+      queryParameters: {
+        'euid': authorEuid,
+        'page': page.toString(),
+        'pageSize': UserHome.threadPageSize.toString(),
+      },
+    );
+
+    final response = await _client.get(threadAPI);
+    if (response.statusCode != 200) {
+      throw const HttpException('failed to load favorites.');
+    }
+
+    final Map<String, dynamic> json =
+        jsonDecode(response.body) as Map<String, dynamic>;
+    final Map<String, dynamic> favoritesData =
+        _castJsonMap(json['data']) ?? <String, dynamic>{};
+    final List<dynamic> threadsData =
+        favoritesData['content'] as List<dynamic>? ?? [];
+
+    final parsedThreads = threadsData
+        .map(
+          (e) =>
+              UserHomeThreadTitle.fromJson(Map<String, dynamic>.from(e as Map)),
+        )
+        .toList();
+
+    final int totalElements = _toInt(
+      favoritesData['totalElements'],
+      fallback: threadsData.length,
+    );
+    final int currentPage = _toInt(favoritesData['page'], fallback: page);
+    final int pageSize = _toInt(
+      favoritesData['pageSize'],
+      fallback: UserHome.threadPageSize,
+    );
+    final int totalPage = _toInt(
+      favoritesData['totalPage'],
+      fallback: _deriveTotalPage(totalElements, pageSize),
+    );
+
+    return (
+      threads: parsedThreads
+          .where((thread) => thread.topicId == mainTopicID)
+          .toList(),
+      rawCount: threadsData.length,
+      totalElements: totalElements,
+      page: currentPage,
+      pageSize: pageSize,
+      totalPage: totalPage,
+    );
+  }
+
   Future<({List<UserHomeReply> replies, String lastMaxTime, int rawCount})>
   loadRepliesPage({
     required String authorEuid,
@@ -157,5 +224,35 @@ class UserHomeService {
       lastMaxTime: maxTime,
       rawCount: repliesData.length,
     );
+  }
+
+  Map<String, dynamic>? _castJsonMap(dynamic value) {
+    if (value is Map<String, dynamic>) {
+      return value;
+    }
+    if (value is Map) {
+      return Map<String, dynamic>.from(value);
+    }
+    return null;
+  }
+
+  int _toInt(dynamic value, {required int fallback}) {
+    if (value is int) {
+      return value;
+    }
+    if (value is num) {
+      return value.toInt();
+    }
+    if (value is String) {
+      return int.tryParse(value.trim()) ?? fallback;
+    }
+    return fallback;
+  }
+
+  int _deriveTotalPage(int totalElements, int pageSize) {
+    if (pageSize <= 0 || totalElements <= 0) {
+      return 1;
+    }
+    return ((totalElements + pageSize - 1) ~/ pageSize);
   }
 }

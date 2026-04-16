@@ -66,7 +66,7 @@ class UserHomeThreadTitle {
 
   // ... and what's this?
   final int contentType;
-  final String visibleRange;
+  final String? visibleRange;
 
   const UserHomeThreadTitle({
     required this.fid,

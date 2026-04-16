@@ -103,13 +103,7 @@ class MePage extends StatelessWidget {
                                 icon: Icons.bookmark_border_rounded,
                                 tone: _MeFeatureTone.tertiary,
                                 onTap: () {
-                                  _openPlaceholderPage(
-                                    context,
-                                    title: '收藏',
-                                    icon: Icons.bookmark_border_rounded,
-                                    statusLabel: '占位入口',
-                                    description: '这里后续会集中展示你收藏过的帖子、回复和相关内容。',
-                                  );
+                                  context.pushFavorites();
                                 },
                               ),
                               _MeFeatureItemData(

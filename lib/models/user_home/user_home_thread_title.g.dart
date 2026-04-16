@@ -34,7 +34,7 @@ UserHomeThreadTitle _$UserHomeThreadTitleFromJson(Map<String, dynamic> json) =>
           ? null
           : ThreadVideoPeek.fromJson(json['video'] as Map<String, dynamic>),
       contentType: (json['contentType'] as num).toInt(),
-      visibleRange: json['visibleRange'] as String,
+      visibleRange: json['visibleRange'] as String?,
     );
 
 Map<String, dynamic> _$UserHomeThreadTitleToJson(
