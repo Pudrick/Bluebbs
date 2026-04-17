@@ -107,21 +107,6 @@ class MePage extends StatelessWidget {
                                 },
                               ),
                               _MeFeatureItemData(
-                                key: 'lights',
-                                title: '点亮',
-                                icon: Icons.wb_incandescent_outlined,
-                                tone: _MeFeatureTone.warning,
-                                onTap: () {
-                                  _openPlaceholderPage(
-                                    context,
-                                    title: '点亮',
-                                    icon: Icons.wb_incandescent_outlined,
-                                    statusLabel: '占位入口',
-                                    description: '这里后续会展示你点亮过的内容，方便回看互动痕迹。',
-                                  );
-                                },
-                              ),
-                              _MeFeatureItemData(
                                 key: 'history',
                                 title: '历史记录',
                                 icon: Icons.history_rounded,
@@ -484,6 +469,9 @@ class _FeatureGrid extends StatelessWidget {
   int _resolveColumnCount(double maxWidth) {
     if (items.length <= 1) {
       return 1;
+    }
+    if (items.length == 3 && maxWidth >= 760) {
+      return 3;
     }
     if (items.length >= 4 && maxWidth >= 760) {
       return 4;
@@ -1135,7 +1123,7 @@ class _MeFeatureItemData {
   });
 }
 
-enum _MeFeatureTone { primary, secondary, tertiary, neutral, warning }
+enum _MeFeatureTone { primary, secondary, tertiary, neutral }
 
 extension on _MeFeatureTone {
   _FeatureAccentColors resolve(ColorScheme colorScheme) {
@@ -1151,10 +1139,6 @@ extension on _MeFeatureTone {
       _MeFeatureTone.tertiary => _FeatureAccentColors(
         foreground: colorScheme.tertiary,
         background: colorScheme.tertiaryContainer.withValues(alpha: 0.9),
-      ),
-      _MeFeatureTone.warning => _FeatureAccentColors(
-        foreground: colorScheme.error,
-        background: colorScheme.errorContainer.withValues(alpha: 0.72),
       ),
       _MeFeatureTone.neutral => _FeatureAccentColors(
         foreground: colorScheme.onSurfaceVariant,
