@@ -49,7 +49,16 @@ class HtmlExportService {
         .map(_normalizeOperation)
         .toList(growable: false);
 
-    final converter = QuillDeltaToHtmlConverter(normalizedOps);
+    final converter = QuillDeltaToHtmlConverter(
+      normalizedOps,
+      ConverterOptions(
+        multiLineParagraph: false,
+        sanitizerOptions: OpAttributeSanitizerOptions(
+          allow8DigitHexColors: true,
+        ),
+        converterOptions: OpConverterOptions(inlineStylesFlag: true),
+      ),
+    );
     converter.renderCustomWith = (customOp, contextOp) {
       return _renderCustomEmbed(
         customOp.insert.type.toString(),
@@ -883,10 +892,6 @@ class HtmlExportService {
   }
 
   String? _extractInlineColor(html_dom.Element element) {
-    if (element.localName?.toLowerCase() != 'span') {
-      return null;
-    }
-
     final styles = _parseStyleDeclarations(element.attributes['style']);
     final fromStyle = _normalizeColorValue(styles['color']);
     if (fromStyle != null) {
@@ -899,10 +904,6 @@ class HtmlExportService {
   }
 
   String? _extractInlineBackgroundColor(html_dom.Element element) {
-    if (element.localName?.toLowerCase() != 'span') {
-      return null;
-    }
-
     final styles = _parseStyleDeclarations(element.attributes['style']);
     return _normalizeBackgroundColorValue(styles['background-color']);
   }
@@ -981,6 +982,45 @@ class HtmlExportService {
     }
 
     final lower = normalized.toLowerCase();
+    if (lower.startsWith('#')) {
+      final hex = lower.substring(1);
+      if (hex.length == 3) {
+        final expanded =
+            '#${hex.split('').map((char) => char * 2).join().toUpperCase()}';
+        return expanded == '#000000' ? null : expanded;
+      }
+      if (hex.length == 6) {
+        final normalizedHex = '#${hex.toUpperCase()}';
+        return normalizedHex == '#000000' ? null : normalizedHex;
+      }
+      if (hex.length == 8) {
+        final upperHex = hex.toUpperCase();
+        if (upperHex == '000000FF' || upperHex == 'FF000000') {
+          return null;
+        }
+        if (upperHex.endsWith('FF')) {
+          final opaqueHex = '#${upperHex.substring(0, 6)}';
+          return opaqueHex == '#000000' ? null : opaqueHex;
+        }
+        if (upperHex.startsWith('FF')) {
+          final opaqueHex = '#${upperHex.substring(2)}';
+          return opaqueHex == '#000000' ? null : opaqueHex;
+        }
+        if (upperHex.endsWith('00') || upperHex.startsWith('00')) {
+          return null;
+        }
+        return '#$upperHex';
+      }
+      final normalizedHex = '#${hex.toUpperCase()}';
+      if (normalizedHex == '#000000FF' || normalizedHex == '#FF000000') {
+        return null;
+      }
+      if (normalizedHex == '#000000') {
+        return null;
+      }
+      return normalizedHex;
+    }
+
     if (lower == 'black' ||
         lower == '#000' ||
         lower == '#000000' ||
@@ -989,14 +1029,6 @@ class HtmlExportService {
         lower == 'rgba(0,0,0,1)' ||
         lower == 'rgba(0, 0, 0, 1)') {
       return null;
-    }
-
-    if (lower.startsWith('#')) {
-      final hex = lower.substring(1);
-      if (hex.length == 3) {
-        return '#${hex.split('').map((char) => char * 2).join().toUpperCase()}';
-      }
-      return '#${hex.toUpperCase()}';
     }
 
     return normalized;
@@ -1023,6 +1055,19 @@ class HtmlExportService {
       final hex = lower.substring(1);
       if (hex.length == 3) {
         return '#${hex.split('').map((char) => char * 2).join().toUpperCase()}';
+      }
+      if (hex.length == 8) {
+        final upperHex = hex.toUpperCase();
+        if (upperHex.endsWith('FF')) {
+          return '#${upperHex.substring(0, 6)}';
+        }
+        if (upperHex.startsWith('FF')) {
+          return '#${upperHex.substring(2)}';
+        }
+        if (upperHex.endsWith('00') || upperHex.startsWith('00')) {
+          return null;
+        }
+        return '#$upperHex';
       }
       return '#${hex.toUpperCase()}';
     }
