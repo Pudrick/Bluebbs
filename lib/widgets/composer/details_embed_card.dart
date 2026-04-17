@@ -1,13 +1,21 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_quill/flutter_quill.dart' as quill;
 
 import '../../models/composer/quill_embed_models.dart';
 import 'composer_image_preview_provider.dart';
+import 'quill_composer_toolbar.dart';
+
+typedef DetailsEmbedImagePicker =
+    Future<BluefishImagePlaceholderEmbedData?> Function();
 
 class DetailsEmbedCard extends StatefulWidget {
   final BluefishDetailsEmbedData data;
   final bool readOnly;
   final ValueChanged<BluefishDetailsEmbedData>? onChanged;
   final VoidCallback? onRemove;
+  final DetailsEmbedImagePicker? onPickBodyImage;
 
   const DetailsEmbedCard({
     super.key,
@@ -15,6 +23,7 @@ class DetailsEmbedCard extends StatefulWidget {
     required this.readOnly,
     this.onChanged,
     this.onRemove,
+    this.onPickBodyImage,
   });
 
   @override
@@ -40,13 +49,38 @@ class _DetailsEmbedCardState extends State<DetailsEmbedCard> {
 
   Future<void> _editDetails(BuildContext context) async {
     final summaryController = TextEditingController(text: widget.data.summary);
-    final bodyController = TextEditingController(text: widget.data.body);
+    final bodyController = quill.QuillController(
+      document: _documentFromDeltaJson(widget.data.bodyDeltaJson),
+      selection: const TextSelection.collapsed(offset: 0),
+    );
+    final bodyFocusNode = FocusNode();
+    final bodyScrollController = ScrollController();
+
+    Future<void> insertBodyImage() async {
+      final picker = widget.onPickBodyImage;
+      if (picker == null) {
+        return;
+      }
+
+      final imageData = await picker();
+      if (!mounted || imageData == null) {
+        return;
+      }
+
+      _insertBlockEmbedWithLineBreaks(
+        controller: bodyController,
+        embed: BluefishImagePlaceholderEmbed(imageData),
+      );
+    }
 
     final nextData = await showModalBottomSheet<BluefishDetailsEmbedData>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (context) {
+        final colorScheme = Theme.of(context).colorScheme;
+        final textTheme = Theme.of(context).textTheme;
+
         return Padding(
           padding: EdgeInsets.fromLTRB(
             20,
@@ -54,61 +88,95 @@ class _DetailsEmbedCardState extends State<DetailsEmbedCard> {
             20,
             MediaQuery.viewInsetsOf(context).bottom + 20,
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '编辑折叠说明',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: summaryController,
-                minLines: 1,
-                maxLines: null,
-                keyboardType: TextInputType.multiline,
-                textInputAction: TextInputAction.newline,
-                decoration: const InputDecoration(
-                  labelText: '折叠标题',
-                  hintText: '输入折叠标题',
+          child: SizedBox(
+            height: MediaQuery.sizeOf(context).height * 0.82,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '编辑折叠说明',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: bodyController,
-                minLines: 4,
-                maxLines: null,
-                decoration: const InputDecoration(
-                  labelText: '折叠内容',
-                  hintText: '输入折叠内容',
+                const SizedBox(height: 16),
+                TextField(
+                  controller: summaryController,
+                  minLines: 1,
+                  maxLines: null,
+                  keyboardType: TextInputType.multiline,
+                  textInputAction: TextInputAction.newline,
+                  decoration: const InputDecoration(
+                    labelText: '折叠标题',
+                    hintText: '输入折叠标题',
+                  ),
                 ),
-              ),
-              const SizedBox(height: 16),
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton(
-                  onPressed: () {
-                    Navigator.of(context).pop(
-                      widget.data.copyWith(
-                        summary: summaryController.text,
-                        body: bodyController.text,
-                        initiallyExpanded: _expanded,
+                const SizedBox(height: 12),
+                Text(
+                  '折叠内容（支持富文本、颜色、图片等）',
+                  style: textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                QuillComposerToolbar(
+                  controller: bodyController,
+                  onInsertImagePlaceholder: insertBodyImage,
+                ),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: Container(
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      color: colorScheme.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: colorScheme.outlineVariant.withValues(
+                          alpha: 0.35,
+                        ),
                       ),
-                    );
-                  },
-                  child: const Text('保存'),
+                    ),
+                    child: quill.QuillEditor(
+                      focusNode: bodyFocusNode,
+                      scrollController: bodyScrollController,
+                      controller: bodyController,
+                      config: const quill.QuillEditorConfig(
+                        padding: EdgeInsets.all(12),
+                        placeholder: '输入折叠内容',
+                        scrollable: true,
+                        embedBuilders: [
+                          _DetailsBodyImageEmbedBuilder(readOnly: false),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 12),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton(
+                    onPressed: () {
+                      Navigator.of(context).pop(
+                        widget.data.copyWith(
+                          summary: summaryController.text,
+                          bodyDeltaJson: _serializeDeltaJson(bodyController),
+                          initiallyExpanded: _expanded,
+                        ),
+                      );
+                    },
+                    child: const Text('保存'),
+                  ),
+                ),
+              ],
+            ),
           ),
         );
       },
     );
 
     summaryController.dispose();
+    bodyFocusNode.dispose();
+    bodyScrollController.dispose();
     bodyController.dispose();
 
     if (nextData != null) {
@@ -126,6 +194,67 @@ class _DetailsEmbedCardState extends State<DetailsEmbedCard> {
     );
   }
 
+  void _insertBlockEmbedWithLineBreaks({
+    required quill.QuillController controller,
+    required quill.Embeddable embed,
+  }) {
+    final selection = controller.selection.isValid
+        ? controller.selection
+        : TextSelection.collapsed(
+            offset: (controller.document.length - 1).clamp(
+              0,
+              controller.document.length,
+            ),
+          );
+    final plainText = controller.document.toPlainText();
+    final replaceLength = selection.end - selection.start;
+    final hasLeadingNewline =
+        selection.start == 0 || plainText[selection.start - 1] == '\n';
+    final hasTrailingNewline =
+        selection.end >= plainText.length || plainText[selection.end] == '\n';
+
+    controller.replaceText(
+      selection.start,
+      replaceLength,
+      '',
+      TextSelection.collapsed(offset: selection.start),
+    );
+
+    var insertOffset = selection.start;
+    if (!hasLeadingNewline) {
+      controller.replaceText(
+        insertOffset,
+        0,
+        '\n',
+        TextSelection.collapsed(offset: insertOffset + 1),
+      );
+      insertOffset += 1;
+    }
+
+    controller.replaceText(
+      insertOffset,
+      0,
+      embed,
+      TextSelection.collapsed(offset: insertOffset + 1),
+    );
+    insertOffset += 1;
+
+    if (!hasTrailingNewline) {
+      controller.replaceText(
+        insertOffset,
+        0,
+        '\n',
+        TextSelection.collapsed(offset: insertOffset + 1),
+      );
+      insertOffset += 1;
+    }
+
+    controller.updateSelection(
+      TextSelection.collapsed(offset: insertOffset),
+      quill.ChangeSource.local,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -133,7 +262,6 @@ class _DetailsEmbedCardState extends State<DetailsEmbedCard> {
     final summary = widget.data.summary.trim().isEmpty
         ? '补充说明'
         : widget.data.summary.trim();
-    final body = widget.data.body.trim();
 
     return Container(
       width: double.infinity,
@@ -224,9 +352,10 @@ class _DetailsEmbedCardState extends State<DetailsEmbedCard> {
                       height: 1.45,
                     ),
                   ),
-                  secondChild: Text(
-                    body.isEmpty ? '当前还没有补充内容。' : body,
-                    style: textTheme.bodyMedium?.copyWith(
+                  secondChild: _DetailsBodyPreview(
+                    deltaJson: widget.data.bodyDeltaJson,
+                    emptyText: '当前还没有补充内容。',
+                    textStyle: textTheme.bodyMedium?.copyWith(
                       color: colorScheme.onSurfaceVariant,
                       height: 1.45,
                     ),
@@ -239,6 +368,170 @@ class _DetailsEmbedCardState extends State<DetailsEmbedCard> {
       ),
     );
   }
+}
+
+class _DetailsBodyPreview extends StatefulWidget {
+  final List<Map<String, dynamic>> deltaJson;
+  final String emptyText;
+  final TextStyle? textStyle;
+
+  const _DetailsBodyPreview({
+    required this.deltaJson,
+    required this.emptyText,
+    this.textStyle,
+  });
+
+  @override
+  State<_DetailsBodyPreview> createState() => _DetailsBodyPreviewState();
+}
+
+class _DetailsBodyPreviewState extends State<_DetailsBodyPreview> {
+  late quill.QuillController _controller;
+  final FocusNode _focusNode = FocusNode();
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = _buildReadOnlyController(widget.deltaJson);
+  }
+
+  @override
+  void didUpdateWidget(covariant _DetailsBodyPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_deltaSignature(oldWidget.deltaJson) ==
+        _deltaSignature(widget.deltaJson)) {
+      return;
+    }
+
+    _controller.dispose();
+    _controller = _buildReadOnlyController(widget.deltaJson);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focusNode.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  quill.QuillController _buildReadOnlyController(
+    List<Map<String, dynamic>> deltaJson,
+  ) {
+    return quill.QuillController(
+      document: _documentFromDeltaJson(deltaJson),
+      selection: const TextSelection.collapsed(offset: 0),
+      readOnly: true,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isDeltaMeaningfullyEmpty(widget.deltaJson)) {
+      return Text(widget.emptyText, style: widget.textStyle);
+    }
+
+    return AbsorbPointer(
+      child: quill.QuillEditor(
+        focusNode: _focusNode,
+        scrollController: _scrollController,
+        controller: _controller,
+        config: const quill.QuillEditorConfig(
+          scrollable: false,
+          padding: EdgeInsets.zero,
+          embedBuilders: [_DetailsBodyImageEmbedBuilder(readOnly: true)],
+        ),
+      ),
+    );
+  }
+}
+
+class _DetailsBodyImageEmbedBuilder extends quill.EmbedBuilder {
+  final bool readOnly;
+
+  const _DetailsBodyImageEmbedBuilder({required this.readOnly});
+
+  @override
+  String get key => bluefishImagePlaceholderEmbedType;
+
+  @override
+  Widget build(BuildContext context, quill.EmbedContext embedContext) {
+    final data = BluefishImagePlaceholderEmbedData.fromJsonString(
+      embedContext.node.value.data as String,
+    );
+    final documentOffset = embedContext.node.documentOffset;
+    final isReadOnly = readOnly || embedContext.readOnly;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: ImagePlaceholderEmbedCard(
+        data: data,
+        readOnly: isReadOnly,
+        onChanged: isReadOnly
+            ? null
+            : (nextData) {
+                embedContext.controller.replaceText(
+                  documentOffset,
+                  1,
+                  BluefishImagePlaceholderEmbed(nextData),
+                  TextSelection.collapsed(offset: documentOffset + 1),
+                );
+              },
+        onRemove: isReadOnly
+            ? null
+            : () {
+                embedContext.controller.replaceText(
+                  documentOffset,
+                  1,
+                  '',
+                  TextSelection.collapsed(offset: documentOffset),
+                );
+              },
+      ),
+    );
+  }
+}
+
+quill.Document _documentFromDeltaJson(List<Map<String, dynamic>> deltaJson) {
+  try {
+    return quill.Document.fromJson(deltaJson);
+  } catch (_) {
+    return quill.Document();
+  }
+}
+
+List<Map<String, dynamic>> _serializeDeltaJson(
+  quill.QuillController controller,
+) {
+  final rawJson = controller.document.toDelta().toJson();
+  final decoded = jsonDecode(jsonEncode(rawJson)) as List<dynamic>;
+  return decoded
+      .map((item) => Map<String, dynamic>.from(item as Map))
+      .toList(growable: false);
+}
+
+String _deltaSignature(List<Map<String, dynamic>> deltaJson) {
+  return jsonEncode(deltaJson);
+}
+
+bool _isDeltaMeaningfullyEmpty(List<Map<String, dynamic>> deltaJson) {
+  for (final operation in deltaJson) {
+    final insert = operation['insert'];
+    if (insert is String) {
+      final normalized = insert.replaceAll('\n', '').trim();
+      if (normalized.isNotEmpty) {
+        return false;
+      }
+      continue;
+    }
+
+    if (insert is Map && insert.isNotEmpty) {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 class ImagePlaceholderEmbedCard extends StatelessWidget {

@@ -14,6 +14,7 @@ class QuillComposerEditor extends StatefulWidget {
   final quill.QuillController controller;
   final String placeholder;
   final DetailsEmbedUpdate onDetailsEmbedChanged;
+  final DetailsEmbedImagePicker? onDetailsEmbedPickBodyImage;
   final ImagePlaceholderEmbedUpdate onImagePlaceholderChanged;
   final ValueChanged<int> onEmbedRemoved;
 
@@ -22,6 +23,7 @@ class QuillComposerEditor extends StatefulWidget {
     required this.controller,
     required this.placeholder,
     required this.onDetailsEmbedChanged,
+    this.onDetailsEmbedPickBodyImage,
     required this.onImagePlaceholderChanged,
     required this.onEmbedRemoved,
   });
@@ -67,6 +69,7 @@ class _QuillComposerEditorState extends State<QuillComposerEditor> {
             _DetailsEmbedBuilder(
               focusNode: _focusNode,
               onChanged: widget.onDetailsEmbedChanged,
+              onPickBodyImage: widget.onDetailsEmbedPickBodyImage,
               onRemoved: widget.onEmbedRemoved,
             ),
             _ImagePlaceholderEmbedBuilder(
@@ -84,11 +87,13 @@ class _QuillComposerEditorState extends State<QuillComposerEditor> {
 class _DetailsEmbedBuilder extends quill.EmbedBuilder {
   final FocusNode focusNode;
   final DetailsEmbedUpdate onChanged;
+  final DetailsEmbedImagePicker? onPickBodyImage;
   final ValueChanged<int> onRemoved;
 
   const _DetailsEmbedBuilder({
     required this.focusNode,
     required this.onChanged,
+    required this.onPickBodyImage,
     required this.onRemoved,
   });
 
@@ -134,6 +139,7 @@ class _DetailsEmbedBuilder extends quill.EmbedBuilder {
         DetailsEmbedCard(
           data: data,
           readOnly: embedContext.readOnly,
+          onPickBodyImage: onPickBodyImage,
           onChanged: (nextData) {
             onChanged(documentOffset, nextData);
           },

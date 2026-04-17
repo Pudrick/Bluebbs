@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../models/composer/quill_embed_models.dart';
 import '../../models/composer/reply_draft.dart';
 import '../../services/composer/composer_image_picker_service.dart';
+import '../../services/composer/pre_send_delta_post_processor.dart';
 import 'package:bluefish/services/composer/thread_publish_service.dart';
 import 'package:bluefish/services/composer/thread_video_upload_service.dart';
 import '../../viewModels/rich_text_composer_controller.dart';
@@ -60,6 +61,7 @@ Future<ReplyDraft?> showReplyComposerSheet({
   ThreadPublishService? publishService,
   ThreadVideoUploadService? videoUploadService,
   ComposerImagePickerService? imagePickerService,
+  PreSendDeltaPostProcessor? preSendDeltaPostProcessor,
 }) {
   return showGeneralDialog<ReplyDraft>(
     context: context,
@@ -87,6 +89,7 @@ Future<ReplyDraft?> showReplyComposerSheet({
         publishService: publishService,
         videoUploadService: videoUploadService,
         imagePickerService: imagePickerService,
+        preSendDeltaPostProcessor: preSendDeltaPostProcessor,
       );
     },
   );
@@ -105,6 +108,7 @@ class ReplyComposerSheet extends StatefulWidget {
   final ThreadPublishService? publishService;
   final ThreadVideoUploadService? videoUploadService;
   final ComposerImagePickerService? imagePickerService;
+  final PreSendDeltaPostProcessor? preSendDeltaPostProcessor;
 
   const ReplyComposerSheet({
     super.key,
@@ -120,6 +124,7 @@ class ReplyComposerSheet extends StatefulWidget {
     this.publishService,
     this.videoUploadService,
     this.imagePickerService,
+    this.preSendDeltaPostProcessor,
   });
 
   @override
@@ -159,6 +164,7 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
       videoUploadStartedMessage: '正在模拟为回复附件上传视频。',
       videoUploadReadyMessage: '回复视频草稿已就绪，后续接线时可直接沿用。',
       videoUploadFailedMessage: '回复视频草稿上传失败。',
+      preSendDeltaPostProcessor: widget.preSendDeltaPostProcessor,
     )..addListener(_handleComposerChanged);
     _fullscreenController = AnimationController(
       vsync: this,
@@ -190,6 +196,10 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
 
   Future<void> _pickAndInsertImage() {
     return _composer.pickAndInsertImage();
+  }
+
+  Future<BluefishImagePlaceholderEmbedData?> _pickImageForDetailsEmbed() {
+    return _composer.pickImageForDetailsEmbed();
   }
 
   Future<void> _addVideoPlaceholder() {
@@ -227,7 +237,7 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
     _composer.clearStatusMessage();
 
     final draftForSubmit = ReplyDraft.fromComposerContent(
-      _composer.buildExportedContent(),
+      _composer.buildSubmitExportedContent(),
     );
 
     try {
@@ -487,6 +497,8 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
                               controller: _composer.controller,
                               placeholder: widget.placeholder,
                               onDetailsEmbedChanged: _updateDetailsEmbed,
+                              onDetailsEmbedPickBodyImage:
+                                  _pickImageForDetailsEmbed,
                               onImagePlaceholderChanged:
                                   _updateImagePlaceholderEmbed,
                               onEmbedRemoved: _removeEmbed,

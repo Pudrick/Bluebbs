@@ -285,6 +285,7 @@ class _RichTextModeSection extends StatelessWidget {
           controller: viewModel.richTextController,
           placeholder: '开始输入主贴正文',
           onDetailsEmbedChanged: viewModel.updateDetailsEmbed,
+          onDetailsEmbedPickBodyImage: viewModel.pickImageForDetailsEmbed,
           onImagePlaceholderChanged: viewModel.updateImagePlaceholderEmbed,
           onEmbedRemoved: viewModel.removeRichTextEmbed,
         ),

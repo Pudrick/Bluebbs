@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart' as quill;
 
+import '../../services/composer/composer_link_type_codec.dart';
+
 const quill.QuillSimpleToolbarButtonOptions _toolbarButtonOptions =
     quill.QuillSimpleToolbarButtonOptions();
 const double _toolbarButtonSpacing = 4;
@@ -10,15 +12,17 @@ const Curve _toolbarAnimationCurve = Curves.easeOutCubic;
 class QuillComposerToolbar extends StatefulWidget {
   final quill.QuillController controller;
   final VoidCallback onInsertImagePlaceholder;
-  final VoidCallback onInsertDetails;
+  final VoidCallback? onInsertDetails;
   final VoidCallback? onInsertVideoPlaceholder;
+  final bool showBackgroundColorButton;
 
   const QuillComposerToolbar({
     super.key,
     required this.controller,
     required this.onInsertImagePlaceholder,
-    required this.onInsertDetails,
+    this.onInsertDetails,
     this.onInsertVideoPlaceholder,
+    this.showBackgroundColorButton = true,
   });
 
   @override
@@ -136,21 +140,24 @@ class _QuillComposerToolbarState extends State<QuillComposerToolbar> {
           options: _toolbarButtonOptions.color,
           baseOptions: _toolbarButtonOptions.base,
         ),
-        quill.QuillToolbarColorButton(
-          controller: widget.controller,
-          isBackground: true,
-          options: _toolbarButtonOptions.backgroundColor,
-          baseOptions: _toolbarButtonOptions.base,
-        ),
+        if (widget.showBackgroundColorButton)
+          quill.QuillToolbarColorButton(
+            controller: widget.controller,
+            isBackground: true,
+            options: _toolbarButtonOptions.backgroundColor,
+            baseOptions: _toolbarButtonOptions.base,
+          ),
         _buildCustomActionButton(
           onPressed: widget.onInsertImagePlaceholder,
           icon: Icons.image_outlined,
           tooltip: '图片',
         ),
-        quill.QuillToolbarLinkStyleButton(
-          controller: widget.controller,
-          options: _toolbarButtonOptions.linkStyle,
-          baseOptions: _toolbarButtonOptions.base,
+        _buildCustomActionButton(
+          onPressed: () {
+            _openLinkEditorDialog();
+          },
+          icon: Icons.link,
+          tooltip: '链接',
         ),
         if (widget.onInsertVideoPlaceholder != null)
           _buildCustomActionButton(
@@ -216,14 +223,39 @@ class _QuillComposerToolbarState extends State<QuillComposerToolbar> {
             isIncrease: false,
             options: _toolbarButtonOptions.indentDecrease,
           ),
-          _buildCustomActionButton(
-            onPressed: widget.onInsertDetails,
-            icon: Icons.unfold_more_rounded,
-            tooltip: '折叠说明',
-          ),
+          if (widget.onInsertDetails != null)
+            _buildCustomActionButton(
+              onPressed: widget.onInsertDetails!,
+              icon: Icons.unfold_more_rounded,
+              tooltip: '折叠说明',
+            ),
         ],
       ),
     );
+  }
+
+  Future<void> _openLinkEditorDialog() async {
+    final initialTextLink = quill.QuillTextLink.prepare(widget.controller);
+    final decodedHref = ComposerLinkTypeCodec.decodeHref(initialTextLink.link);
+    final dialogResult = await showDialog<_ComposerLinkDialogResult>(
+      context: context,
+      builder: (dialogContext) {
+        return _ComposerLinkEditorDialog(
+          initialText: initialTextLink.text,
+          initialHref: decodedHref.href,
+          initialType: decodedHref.type,
+        );
+      },
+    );
+
+    if (dialogResult == null) {
+      return;
+    }
+
+    quill.QuillTextLink(
+      dialogResult.text,
+      dialogResult.href,
+    ).submit(widget.controller);
   }
 
   @override
@@ -305,4 +337,144 @@ class _QuillComposerToolbarState extends State<QuillComposerToolbar> {
       ),
     );
   }
+}
+
+class _ComposerLinkEditorDialog extends StatefulWidget {
+  final String initialText;
+  final String initialHref;
+  final ComposerLinkNodeType initialType;
+
+  const _ComposerLinkEditorDialog({
+    required this.initialText,
+    required this.initialHref,
+    required this.initialType,
+  });
+
+  @override
+  State<_ComposerLinkEditorDialog> createState() =>
+      _ComposerLinkEditorDialogState();
+}
+
+class _ComposerLinkEditorDialogState extends State<_ComposerLinkEditorDialog> {
+  late final TextEditingController _textController;
+  late final TextEditingController _hrefController;
+  late ComposerLinkNodeType _selectedType;
+
+  @override
+  void initState() {
+    super.initState();
+    _textController = TextEditingController(text: widget.initialText);
+    _hrefController = TextEditingController(text: widget.initialHref);
+    _selectedType = widget.initialType;
+  }
+
+  @override
+  void dispose() {
+    _textController.dispose();
+    _hrefController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canSubmit =
+        _textController.text.trim().isNotEmpty &&
+        _hrefController.text.trim().isNotEmpty;
+
+    return AlertDialog(
+      scrollable: true,
+      title: const Text('插入链接'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            key: const ValueKey('composer-link-text-field'),
+            controller: _textController,
+            decoration: const InputDecoration(
+              labelText: '显示文本',
+              hintText: '请输入链接文本',
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('composer-link-href-field'),
+            controller: _hrefController,
+            keyboardType: TextInputType.url,
+            decoration: const InputDecoration(
+              labelText: '链接地址',
+              hintText: 'https://example.com',
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text('链接类型', style: Theme.of(context).textTheme.labelLarge),
+          ),
+          const SizedBox(height: 8),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 240),
+            child: SegmentedButton<ComposerLinkNodeType>(
+              key: const ValueKey('composer-link-type-segmented'),
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment<ComposerLinkNodeType>(
+                  value: ComposerLinkNodeType.link,
+                  label: Text('文字链接'),
+                  icon: Icon(Icons.link_rounded),
+                ),
+                ButtonSegment<ComposerLinkNodeType>(
+                  value: ComposerLinkNodeType.cardLink,
+                  label: Text('卡片链接'),
+                  icon: Icon(Icons.view_agenda_outlined),
+                ),
+              ],
+              selected: <ComposerLinkNodeType>{_selectedType},
+              onSelectionChanged: (selection) {
+                if (selection.isEmpty) {
+                  return;
+                }
+
+                setState(() {
+                  _selectedType = selection.first;
+                });
+              },
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            Navigator.of(context).pop();
+          },
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: canSubmit
+              ? () {
+                  Navigator.of(context).pop(
+                    _ComposerLinkDialogResult(
+                      text: _textController.text.trim(),
+                      href: ComposerLinkTypeCodec.encodeHref(
+                        _hrefController.text,
+                        _selectedType,
+                      ),
+                    ),
+                  );
+                }
+              : null,
+          child: const Text('确定'),
+        ),
+      ],
+    );
+  }
+}
+
+class _ComposerLinkDialogResult {
+  final String text;
+  final String href;
+
+  const _ComposerLinkDialogResult({required this.text, required this.href});
 }
