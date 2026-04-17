@@ -1,4 +1,5 @@
 import 'package:bluefish/models/thread/thread_recommend_state.dart';
+import 'package:bluefish/utils/floating_snack_bar.dart';
 import 'package:bluefish/userdata/pinned_thread_shortcut_store.dart';
 import 'package:flutter/material.dart';
 
@@ -27,6 +28,7 @@ class ThreadBottomBar extends StatelessWidget {
   final bool isReportActionEnabled;
   final VoidCallback? onReportTap;
   final double actionAreaRightReserveWidth;
+  final PinnedThreadShortcutStore? pinnedShortcutStore;
 
   const ThreadBottomBar({
     super.key,
@@ -45,23 +47,69 @@ class ThreadBottomBar extends StatelessWidget {
     this.isReportActionEnabled = true,
     this.onReportTap,
     this.actionAreaRightReserveWidth = 0,
+    this.pinnedShortcutStore,
   });
 
-  Future<void> _togglePinnedShortcut(BuildContext context) async {
-    await pinnedThreadShortcutStore.ensureInitialized();
+  PinnedThreadShortcutStore get _pinnedShortcutStore =>
+      pinnedShortcutStore ?? pinnedThreadShortcutStore;
 
-    final bool wasPinned = pinnedThreadShortcutStore.isPinned(threadTid);
-    await pinnedThreadShortcutStore.toggle(
-      PinnedThreadShortcut(tid: threadTid, title: threadTitle),
+  Future<void> _togglePinnedShortcut(BuildContext context) async {
+    await _pinnedShortcutStore.ensureInitialized();
+    if (!context.mounted) {
+      return;
+    }
+
+    final normalizedTid = threadTid.trim();
+    final currentShortcut = _pinnedShortcutStore.currentShortcut;
+
+    if (currentShortcut?.tid == normalizedTid) {
+      await _pinnedShortcutStore.remove(normalizedTid);
+      if (!context.mounted) {
+        return;
+      }
+      showFloatingSnackBar(context, '已取消固定');
+      return;
+    }
+
+    if (currentShortcut != null) {
+      final bool shouldReplace =
+          await showDialog<bool>(
+            context: context,
+            builder: (dialogContext) => AlertDialog(
+              title: const Text('替换固定贴'),
+              content: Text(
+                '当前已固定“${currentShortcut.title}”，是否替换为“$threadTitle”？',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(false),
+                  child: const Text('取消'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(true),
+                  child: const Text('替换'),
+                ),
+              ],
+            ),
+          ) ??
+          false;
+      if (!context.mounted || !shouldReplace) {
+        return;
+      }
+    }
+
+    await _pinnedShortcutStore.add(
+      PinnedThreadShortcut(tid: normalizedTid, title: threadTitle),
     );
 
     if (!context.mounted) {
       return;
     }
 
-    ScaffoldMessenger.of(
+    showFloatingSnackBar(
       context,
-    ).showSnackBar(SnackBar(content: Text(wasPinned ? '已取消固定' : '已固定主贴')));
+      currentShortcut == null ? '已固定主贴' : '已替换固定主贴',
+    );
   }
 
   Future<void> _showOverflowActionSheet(
@@ -295,7 +343,7 @@ class ThreadBottomBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
 
-    pinnedThreadShortcutStore.ensureInitialized();
+    _pinnedShortcutStore.ensureInitialized();
 
     // NOTE: Do NOT replace this Material with BottomAppBar.
     // BottomAppBar creates an internal _BottomAppBarClipper that accesses
@@ -304,9 +352,9 @@ class ThreadBottomBar extends StatelessWidget {
     //   Failed assertion: '!_debugDuringDeviceUpdate': is not true
     // This results in intermittent mouse click failures.
     return AnimatedBuilder(
-      animation: pinnedThreadShortcutStore,
+      animation: _pinnedShortcutStore,
       builder: (context, child) {
-        final bool hasPinned = pinnedThreadShortcutStore.isPinned(threadTid);
+        final bool hasPinned = _pinnedShortcutStore.isPinned(threadTid);
         final actions = _buildActions(context: context, hasPinned: hasPinned);
 
         return Material(

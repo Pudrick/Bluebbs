@@ -1,5 +1,6 @@
 import 'package:bluefish/models/thread/thread_list.dart';
 import 'package:bluefish/router/app_routes.dart';
+import 'package:bluefish/utils/floating_snack_bar.dart';
 import 'package:bluefish/userdata/pinned_thread_shortcut_store.dart';
 import 'package:bluefish/viewModels/thread_list_view_model.dart';
 import 'package:flutter/material.dart';
@@ -13,6 +14,7 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
   final ValueChanged<String> onSearchSubmitted;
   final TextEditingController searchTextController;
   final FocusNode searchFocusNode;
+  final PinnedThreadShortcutStore? pinnedShortcutStore;
 
   const TopBar({
     super.key,
@@ -23,98 +25,68 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
     required this.onSearchSubmitted,
     required this.searchTextController,
     required this.searchFocusNode,
+    this.pinnedShortcutStore,
   });
 
+  PinnedThreadShortcutStore get _pinnedShortcutStore =>
+      pinnedShortcutStore ?? pinnedThreadShortcutStore;
+
   Future<void> _handlePinnedShortcutTap(BuildContext context) async {
-    await pinnedThreadShortcutStore.ensureInitialized();
+    await _pinnedShortcutStore.ensureInitialized();
     if (!context.mounted) {
       return;
     }
 
-    final shortcuts = pinnedThreadShortcutStore.shortcuts;
-    if (shortcuts.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('还没有固定的主贴')));
+    final currentShortcut = _pinnedShortcutStore.currentShortcut;
+    if (currentShortcut == null) {
+      showFloatingSnackBar(context, '当前无固定贴');
       return;
     }
 
-    if (shortcuts.length == 1) {
-      context.pushThreadDetail(tid: shortcuts.first.tid);
+    context.pushThreadDetail(tid: currentShortcut.tid);
+  }
+
+  Future<void> _handlePinnedShortcutRemoveRequest(BuildContext context) async {
+    await _pinnedShortcutStore.ensureInitialized();
+    if (!context.mounted) {
       return;
     }
 
-    final selectedShortcut = await showModalBottomSheet<PinnedThreadShortcut>(
-      context: context,
-      showDragHandle: true,
-      builder: (bottomSheetContext) {
-        final theme = Theme.of(bottomSheetContext);
-        final colorScheme = theme.colorScheme;
+    final currentShortcut = _pinnedShortcutStore.currentShortcut;
+    if (currentShortcut == null) {
+      showFloatingSnackBar(context, '当前无固定贴');
+      return;
+    }
 
-        return SafeArea(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(bottomSheetContext).height * 0.65,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.push_pin_rounded,
-                        size: 18,
-                        color: colorScheme.primary,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '选择已固定主贴',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const Divider(height: 1),
-                Flexible(
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: shortcuts.length,
-                    separatorBuilder: (context, index) =>
-                        const Divider(height: 1, indent: 16, endIndent: 16),
-                    itemBuilder: (context, index) {
-                      final shortcut = shortcuts[index];
-
-                      return ListTile(
-                        leading: const Icon(Icons.push_pin_rounded),
-                        title: Text(
-                          shortcut.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text('帖子 ${shortcut.tid}'),
-                        onTap: () {
-                          Navigator.of(context).pop(shortcut);
-                        },
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
+    final bool shouldRemove =
+        await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('取消固定贴'),
+            content: Text('是否取消固定当前主贴“${currentShortcut.title}”？'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text('确认'),
+              ),
+            ],
           ),
-        );
-      },
-    );
-
-    if (!context.mounted || selectedShortcut == null) {
+        ) ??
+        false;
+    if (!context.mounted || !shouldRemove) {
       return;
     }
 
-    context.pushThreadDetail(tid: selectedShortcut.tid);
+    await _pinnedShortcutStore.remove(currentShortcut.tid);
+    if (!context.mounted) {
+      return;
+    }
+
+    showFloatingSnackBar(context, '已取消固定主贴');
   }
 
   Widget _buildCenterControl(
@@ -263,6 +235,12 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
                 onTap: () async {
                   await _handlePinnedShortcutTap(context);
                 },
+                onLongPress: () async {
+                  await _handlePinnedShortcutRemoveRequest(context);
+                },
+                onSecondaryTap: () async {
+                  await _handlePinnedShortcutRemoveRequest(context);
+                },
               ),
             ),
           ),
@@ -299,7 +277,7 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
     final shouldDimControls = isSearchExpanded && !isSearchResultMode;
     final preferredHeight = isSearchResultMode ? 70.0 : 126.0;
 
-    pinnedThreadShortcutStore.ensureInitialized();
+    _pinnedShortcutStore.ensureInitialized();
 
     return AppBar(
       automaticallyImplyLeading: false,
@@ -332,7 +310,7 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
                         constraints.maxWidth < 420;
                     final double pinnedSlotWidth = compactPinnedShortcut
                         ? 40
-                        : 84;
+                        : 112;
 
                     return Column(
                       mainAxisSize: MainAxisSize.min,
@@ -379,10 +357,10 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
                         ),
                         const SizedBox(height: 10),
                         AnimatedBuilder(
-                          animation: pinnedThreadShortcutStore,
+                          animation: _pinnedShortcutStore,
                           builder: (context, child) {
                             final bool hasPinnedThreads =
-                                pinnedThreadShortcutStore.shortcuts.isNotEmpty;
+                                _pinnedShortcutStore.currentShortcut != null;
 
                             return AnimatedSwitcher(
                               duration: const Duration(milliseconds: 220),
@@ -434,11 +412,15 @@ class _PinnedShortcutButton extends StatelessWidget {
   final bool compact;
   final bool active;
   final VoidCallback onTap;
+  final VoidCallback onLongPress;
+  final VoidCallback onSecondaryTap;
 
   const _PinnedShortcutButton({
     required this.compact,
     required this.active,
     required this.onTap,
+    required this.onLongPress,
+    required this.onSecondaryTap,
   });
 
   @override
@@ -458,6 +440,8 @@ class _PinnedShortcutButton extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
+        onLongPress: onLongPress,
+        onSecondaryTap: onSecondaryTap,
         child: Padding(
           padding: EdgeInsets.symmetric(
             horizontal: compact ? 10 : 12,
@@ -470,7 +454,7 @@ class _PinnedShortcutButton extends StatelessWidget {
               if (!compact) ...[
                 const SizedBox(width: 6),
                 Text(
-                  '氵楼',
+                  active ? '氵楼' : '无固定贴',
                   style: textTheme.labelLarge?.copyWith(
                     color: foregroundColor,
                     fontWeight: FontWeight.w700,

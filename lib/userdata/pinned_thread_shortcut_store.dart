@@ -43,6 +43,9 @@ class PinnedThreadShortcutStore extends ChangeNotifier {
   List<PinnedThreadShortcut> get shortcuts =>
       List<PinnedThreadShortcut>.unmodifiable(_shortcuts);
 
+  PinnedThreadShortcut? get currentShortcut =>
+      _shortcuts.isEmpty ? null : _shortcuts.first;
+
   bool isPinned(String tid) {
     return _shortcuts.any((shortcut) => shortcut.tid == tid.trim());
   }
@@ -66,8 +69,9 @@ class PinnedThreadShortcutStore extends ChangeNotifier {
           : shortcut.title.trim(),
     );
 
-    _shortcuts.removeWhere((entry) => entry.tid == normalizedTid);
-    _shortcuts.insert(0, normalizedShortcut);
+    _shortcuts
+      ..clear()
+      ..add(normalizedShortcut);
     await _persist();
     notifyListeners();
   }
@@ -89,7 +93,7 @@ class PinnedThreadShortcutStore extends ChangeNotifier {
   Future<void> toggle(PinnedThreadShortcut shortcut) async {
     await ensureInitialized();
 
-    if (isPinned(shortcut.tid)) {
+    if (currentShortcut?.tid == shortcut.tid.trim()) {
       await remove(shortcut.tid);
       return;
     }
@@ -106,7 +110,6 @@ class PinnedThreadShortcutStore extends ChangeNotifier {
       try {
         final decoded = jsonDecode(rawValue);
         if (decoded is List) {
-          final Set<String> seenTids = <String>{};
           for (final item in decoded) {
             if (item is! Map) {
               continue;
@@ -115,11 +118,12 @@ class PinnedThreadShortcutStore extends ChangeNotifier {
             final shortcut = PinnedThreadShortcut.fromJson(
               Map<String, dynamic>.from(item),
             );
-            if (shortcut.tid.isEmpty || !seenTids.add(shortcut.tid)) {
+            if (shortcut.tid.isEmpty) {
               continue;
             }
 
             _shortcuts.add(shortcut);
+            break;
           }
         }
       } catch (_) {
