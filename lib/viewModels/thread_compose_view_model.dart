@@ -7,6 +7,7 @@ import '../models/composer/rich_text_composer_content.dart';
 import '../models/composer/thread_draft.dart';
 import '../services/composer/composer_image_picker_service.dart';
 import '../services/composer/html_export_service.dart';
+import '../services/composer/pre_send_delta_post_processor.dart';
 import '../services/composer/thread_publish_service.dart';
 import '../services/composer/thread_video_upload_service.dart';
 import 'rich_text_composer_controller.dart';
@@ -28,6 +29,7 @@ class ThreadComposeViewModel extends ChangeNotifier {
     ThreadVideoUploadService? videoUploadService,
     ComposerImagePickerService? imagePickerService,
     HtmlExportService? htmlExportService,
+    PreSendDeltaPostProcessor? preSendDeltaPostProcessor,
   }) : _publishService = publishService ?? const StubThreadPublishService(),
        _videoUploadService =
            videoUploadService ?? const StubThreadVideoUploadService() {
@@ -35,6 +37,7 @@ class ThreadComposeViewModel extends ChangeNotifier {
       videoUploadService: _videoUploadService,
       imagePickerService: imagePickerService,
       htmlExportService: htmlExportService,
+      preSendDeltaPostProcessor: preSendDeltaPostProcessor,
     )..addListener(_handleRichTextComposerChanged);
   }
 
@@ -131,6 +134,10 @@ class ThreadComposeViewModel extends ChangeNotifier {
     return _richTextComposer.pickAndInsertImage();
   }
 
+  Future<BluefishImagePlaceholderEmbedData?> pickImageForDetailsEmbed() {
+    return _richTextComposer.pickImageForDetailsEmbed();
+  }
+
   void updateDetailsEmbed(int offset, BluefishDetailsEmbedData data) {
     _richTextComposer.updateDetailsEmbed(offset, data);
   }
@@ -217,7 +224,7 @@ class ThreadComposeViewModel extends ChangeNotifier {
         case ThreadComposeMode.richText:
           final draftForPublish = RichTextThreadDraft.fromComposerContent(
             title: _title,
-            content: _richTextComposer.buildExportedContent(),
+            content: _richTextComposer.buildSubmitExportedContent(),
           );
           final receipt = await _publishService.publishRichTextThread(
             draftForPublish,

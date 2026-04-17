@@ -13,26 +13,26 @@ const Set<String> bluefishBlockEmbedTypes = <String>{
 @immutable
 class BluefishDetailsEmbedData {
   final String summary;
-  final String body;
+  final List<Map<String, dynamic>> bodyDeltaJson;
   final bool initiallyExpanded;
 
   const BluefishDetailsEmbedData({
     required this.summary,
-    required this.body,
+    required this.bodyDeltaJson,
     this.initiallyExpanded = false,
   });
 
   factory BluefishDetailsEmbedData.initial() {
-    return const BluefishDetailsEmbedData(
+    return BluefishDetailsEmbedData(
       summary: '补充说明',
-      body: '这里可以填写需要折叠展示的补充内容。',
+      bodyDeltaJson: _textToDeltaJson('这里可以填写需要折叠展示的补充内容。'),
     );
   }
 
   factory BluefishDetailsEmbedData.fromJson(Map<String, dynamic> json) {
     return BluefishDetailsEmbedData(
       summary: json['summary']?.toString() ?? '',
-      body: json['body']?.toString() ?? '',
+      bodyDeltaJson: _parseBodyDeltaJson(json['bodyDeltaJson'] ?? json['body']),
       initiallyExpanded: json['initiallyExpanded'] as bool? ?? false,
     );
   }
@@ -43,12 +43,13 @@ class BluefishDetailsEmbedData {
     );
   }
 
-  bool get hasContent => summary.trim().isNotEmpty || body.trim().isNotEmpty;
+  bool get hasContent =>
+      summary.trim().isNotEmpty || !_isDeltaMeaningfullyEmpty(bodyDeltaJson);
 
   Map<String, dynamic> toJson() {
     return <String, dynamic>{
       'summary': summary,
-      'body': body,
+      'bodyDeltaJson': _cloneDeltaJson(bodyDeltaJson),
       'initiallyExpanded': initiallyExpanded,
     };
   }
@@ -57,15 +58,82 @@ class BluefishDetailsEmbedData {
 
   BluefishDetailsEmbedData copyWith({
     String? summary,
-    String? body,
+    List<Map<String, dynamic>>? bodyDeltaJson,
     bool? initiallyExpanded,
   }) {
     return BluefishDetailsEmbedData(
       summary: summary ?? this.summary,
-      body: body ?? this.body,
+      bodyDeltaJson: bodyDeltaJson ?? this.bodyDeltaJson,
       initiallyExpanded: initiallyExpanded ?? this.initiallyExpanded,
     );
   }
+}
+
+List<Map<String, dynamic>> _parseBodyDeltaJson(dynamic value) {
+  if (value is List) {
+    final parsed = value
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList(growable: false);
+    if (parsed.isNotEmpty) {
+      return _cloneDeltaJson(parsed);
+    }
+  }
+
+  if (value is String) {
+    return _textToDeltaJson(value);
+  }
+
+  return const <Map<String, dynamic>>[
+    <String, dynamic>{'insert': '\n'},
+  ];
+}
+
+List<Map<String, dynamic>> _textToDeltaJson(String text) {
+  final normalized = text.trimRight();
+  if (normalized.isEmpty) {
+    return const <Map<String, dynamic>>[
+      <String, dynamic>{'insert': '\n'},
+    ];
+  }
+
+  final lines = normalized.split('\n');
+  final output = <Map<String, dynamic>>[];
+  for (final line in lines) {
+    if (line.isNotEmpty) {
+      output.add(<String, dynamic>{'insert': line});
+    }
+    output.add(<String, dynamic>{'insert': '\n'});
+  }
+  return output;
+}
+
+List<Map<String, dynamic>> _cloneDeltaJson(
+  List<Map<String, dynamic>> deltaJson,
+) {
+  final decoded = jsonDecode(jsonEncode(deltaJson)) as List<dynamic>;
+  return decoded
+      .map((item) => Map<String, dynamic>.from(item as Map))
+      .toList(growable: false);
+}
+
+bool _isDeltaMeaningfullyEmpty(List<Map<String, dynamic>> deltaJson) {
+  for (final operation in deltaJson) {
+    final insert = operation['insert'];
+    if (insert is String) {
+      final normalized = insert.replaceAll('\n', '').trim();
+      if (normalized.isNotEmpty) {
+        return false;
+      }
+      continue;
+    }
+
+    if (insert is Map && insert.isNotEmpty) {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 class BluefishDetailsEmbed extends quill.Embeddable {

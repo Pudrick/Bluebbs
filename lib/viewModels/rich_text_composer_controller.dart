@@ -4,17 +4,24 @@ import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart' as quill;
 
 import '../models/composer/composer_attachment.dart';
+import '../models/composer/composer_normalized_rich_text_document.dart';
 import '../models/composer/quill_embed_models.dart';
 import '../models/composer/quill_draft_utils.dart';
 import '../models/composer/rich_text_composer_content.dart';
+import '../services/composer/content_export_service.dart';
 import '../services/composer/composer_image_picker_service.dart';
 import '../services/composer/html_export_service.dart';
+import '../services/composer/json_v3_export_service.dart';
+import '../services/composer/pre_send_delta_post_processor.dart';
 import '../services/composer/thread_video_upload_service.dart';
 
 class RichTextComposerController extends ChangeNotifier {
   final ThreadVideoUploadService _videoUploadService;
   final ComposerImagePickerService _imagePickerService;
+  final ContentExportService _contentExportService;
   final HtmlExportService _htmlExportService;
+  final JsonV3ExportService _jsonV3ExportService;
+  final PreSendDeltaPostProcessor _preSendDeltaPostProcessor;
   final String _imageAttachmentLabelPrefix;
   final String _videoAttachmentLabel;
   final Duration _videoAttachmentDuration;
@@ -35,7 +42,10 @@ class RichTextComposerController extends ChangeNotifier {
     RichTextComposerContent? initialContent,
     ThreadVideoUploadService? videoUploadService,
     ComposerImagePickerService? imagePickerService,
+    ContentExportService? contentExportService,
     HtmlExportService? htmlExportService,
+    JsonV3ExportService? jsonV3ExportService,
+    PreSendDeltaPostProcessor? preSendDeltaPostProcessor,
     String imageAttachmentLabelPrefix = '图片',
     String videoAttachmentLabel = '视频草稿',
     Duration videoAttachmentDuration = const Duration(seconds: 42),
@@ -47,7 +57,14 @@ class RichTextComposerController extends ChangeNotifier {
            videoUploadService ?? const StubThreadVideoUploadService(),
        _imagePickerService =
            imagePickerService ?? DeviceComposerImagePickerService(),
+       _contentExportService =
+           contentExportService ?? const ContentExportService(),
        _htmlExportService = htmlExportService ?? const HtmlExportService(),
+       _jsonV3ExportService =
+           jsonV3ExportService ?? const JsonV3ExportService(),
+       _preSendDeltaPostProcessor =
+           preSendDeltaPostProcessor ??
+           const PassthroughPreSendDeltaPostProcessor(),
        _imageAttachmentLabelPrefix = imageAttachmentLabelPrefix,
        _videoAttachmentLabel = videoAttachmentLabel,
        _videoAttachmentDuration = videoAttachmentDuration,
@@ -67,11 +84,47 @@ class RichTextComposerController extends ChangeNotifier {
   String? get statusMessage => _statusMessage;
   bool get hasPublishableContent => _content.hasPublishableContent;
 
-  String get previewHtml =>
-      _htmlExportService.exportRichText(_content.deltaJson);
+  ComposerNormalizedRichTextDocument get previewDocument =>
+      _htmlExportService.buildNormalizedRichTextDocument(_content.deltaJson);
+
+  String get previewHtml => previewDocument.toHtml();
+  String get previewJsonV3 =>
+      _jsonV3ExportService.exportDocumentJson(previewDocument, pretty: true);
+  String get previewContent =>
+      _contentExportService.exportDocument(previewDocument);
 
   RichTextComposerContent buildExportedContent() {
     return _content.copyWith(bodyHtml: previewHtml, clearBodyHtml: false);
+  }
+
+  ComposerNormalizedRichTextDocument buildSubmitNormalizedDocument() {
+    final processedDeltaJson = _preSendDeltaPostProcessor.process(
+      _content.deltaJson,
+      context: const ComposerDeltaPostProcessContext(
+        stage: ComposerDeltaPostProcessStage.submit,
+      ),
+    );
+    return _htmlExportService.buildNormalizedRichTextDocument(
+      processedDeltaJson,
+    );
+  }
+
+  RichTextComposerContent buildSubmitExportedContent() {
+    final bodyHtml = buildSubmitNormalizedDocument().toHtml();
+    return _content.copyWith(bodyHtml: bodyHtml, clearBodyHtml: false);
+  }
+
+  String buildSubmitJsonV3({bool pretty = false}) {
+    return _jsonV3ExportService.exportDocumentJson(
+      buildSubmitNormalizedDocument(),
+      pretty: pretty,
+    );
+  }
+
+  String buildSubmitContent() {
+    return _contentExportService.exportDocument(
+      buildSubmitNormalizedDocument(),
+    );
   }
 
   void setStatusMessage(String? value) {
@@ -113,22 +166,47 @@ class RichTextComposerController extends ChangeNotifier {
   }
 
   Future<void> pickAndInsertImage() async {
+    final imagePayload = await _pickImageAttachmentPayload();
+    if (imagePayload == null) {
+      return;
+    }
+
+    _insertPickedImage(imagePayload);
+  }
+
+  Future<BluefishImagePlaceholderEmbedData?> pickImageForDetailsEmbed() async {
+    final imagePayload = await _pickImageAttachmentPayload();
+    if (imagePayload == null) {
+      return null;
+    }
+
+    return imagePayload.embedData;
+  }
+
+  Future<
+    ({
+      ComposerAttachment attachment,
+      BluefishImagePlaceholderEmbedData embedData,
+    })?
+  >
+  _pickImageAttachmentPayload() async {
     try {
       final pickedImage = await _imagePickerService.pickImage();
       if (_isDisposed) {
-        return;
+        return null;
       }
       if (pickedImage == null) {
         setStatusMessage('已取消选择图片。');
-        return;
+        return null;
       }
 
-      _insertPickedImage(pickedImage);
+      return _createImageAttachmentPayload(pickedImage);
     } catch (_) {
       if (_isDisposed) {
-        return;
+        return null;
       }
       setStatusMessage('选择图片失败，请稍后再试。');
+      return null;
     }
   }
 
@@ -243,12 +321,38 @@ class RichTextComposerController extends ChangeNotifier {
       return;
     }
 
+    if (_removeImagePlaceholderFromDetailsEmbeds(attachmentId)) {
+      return;
+    }
+
     if (!_isDisposed) {
       notifyListeners();
     }
   }
 
-  void _insertPickedImage(PickedComposerImage pickedImage) {
+  void _insertPickedImage(
+    ({
+      ComposerAttachment attachment,
+      BluefishImagePlaceholderEmbedData embedData,
+    })
+    imagePayload,
+  ) {
+    _content = _content.copyWith(
+      attachments: <ComposerAttachment>[
+        ..._content.attachments,
+        imagePayload.attachment,
+      ],
+      clearBodyHtml: true,
+    );
+    _statusMessage = '已添加图片：${imagePayload.embedData.label}';
+
+    _insertBlockEmbedWithLineBreaks(
+      BluefishImagePlaceholderEmbed(imagePayload.embedData),
+    );
+  }
+
+  ({ComposerAttachment attachment, BluefishImagePlaceholderEmbedData embedData})
+  _createImageAttachmentPayload(PickedComposerImage pickedImage) {
     final attachmentId = _createComposerId('image-attachment');
     final label = pickedImage.name.trim().isEmpty
         ? '$_imageAttachmentLabelPrefix ${_content.attachments.length + 1}'
@@ -262,22 +366,13 @@ class RichTextComposerController extends ChangeNotifier {
       thumbnailUrl: pickedImage.path,
       bytes: pickedImage.bytes,
     );
-
-    _content = _content.copyWith(
-      attachments: <ComposerAttachment>[..._content.attachments, attachment],
-      clearBodyHtml: true,
+    final embedData = BluefishImagePlaceholderEmbedData(
+      attachmentId: attachmentId,
+      label: label,
+      sourceUrl: pickedImage.path,
     );
-    _statusMessage = '已添加图片：$label';
 
-    _insertBlockEmbedWithLineBreaks(
-      BluefishImagePlaceholderEmbed(
-        BluefishImagePlaceholderEmbedData(
-          attachmentId: attachmentId,
-          label: label,
-          sourceUrl: pickedImage.path,
-        ),
-      ),
-    );
+    return (attachment: attachment, embedData: embedData);
   }
 
   void _insertBlockEmbedWithLineBreaks(quill.Embeddable embed) {
@@ -433,21 +528,13 @@ class RichTextComposerController extends ChangeNotifier {
   List<ComposerAttachment> _synchronizeAttachments(
     List<Map<String, dynamic>> deltaJson,
   ) {
-    final referencedEmbeds = <String, BluefishImagePlaceholderEmbedData>{};
-    for (final operation in deltaJson) {
-      final insert = operation['insert'];
-      if (insert is! Map ||
-          !insert.containsKey(bluefishImagePlaceholderEmbedType)) {
-        continue;
-      }
+    final referencedEmbeds = _collectReferencedImageEmbeds(deltaJson, depth: 0);
+    final existingImageAttachmentIds = _content.attachments
+        .where((attachment) => attachment.type == ComposerAttachmentType.image)
+        .map((attachment) => attachment.id)
+        .toSet();
 
-      final embedData = BluefishImagePlaceholderEmbedData.fromJsonString(
-        insert[bluefishImagePlaceholderEmbedType].toString(),
-      );
-      referencedEmbeds[embedData.attachmentId] = embedData;
-    }
-
-    return _content.attachments
+    final synchronizedAttachments = _content.attachments
         .where(
           (attachment) =>
               attachment.type != ComposerAttachmentType.image ||
@@ -461,6 +548,170 @@ class RichTextComposerController extends ChangeNotifier {
           return attachment.copyWith(label: embed.label);
         })
         .toList(growable: false);
+
+    final addedAttachments = referencedEmbeds.entries
+        .where((entry) => !existingImageAttachmentIds.contains(entry.key))
+        .map((entry) {
+          final embed = entry.value;
+          final source = embed.sourceUrl?.trim();
+          final sourcePath = (source == null || source.isEmpty) ? null : source;
+          return ComposerAttachment(
+            id: embed.attachmentId,
+            type: ComposerAttachmentType.image,
+            uploadState: ComposerUploadState.pending,
+            label: embed.label,
+            localPath: sourcePath,
+            thumbnailUrl: sourcePath,
+          );
+        })
+        .toList(growable: false);
+
+    return <ComposerAttachment>[
+      ...synchronizedAttachments,
+      ...addedAttachments,
+    ];
+  }
+
+  Map<String, BluefishImagePlaceholderEmbedData> _collectReferencedImageEmbeds(
+    List<Map<String, dynamic>> deltaJson, {
+    required int depth,
+  }) {
+    final embeds = <String, BluefishImagePlaceholderEmbedData>{};
+    if (depth > 6) {
+      return embeds;
+    }
+
+    for (final operation in deltaJson) {
+      final insert = operation['insert'];
+      if (insert is! Map) {
+        continue;
+      }
+
+      if (insert.containsKey(bluefishImagePlaceholderEmbedType)) {
+        try {
+          final embedData = BluefishImagePlaceholderEmbedData.fromJsonString(
+            insert[bluefishImagePlaceholderEmbedType].toString(),
+          );
+          if (embedData.attachmentId.trim().isNotEmpty) {
+            embeds[embedData.attachmentId] = embedData;
+          }
+        } catch (_) {
+          continue;
+        }
+      }
+
+      if (!insert.containsKey(bluefishDetailsEmbedType)) {
+        continue;
+      }
+
+      try {
+        final detailsData = BluefishDetailsEmbedData.fromJsonString(
+          insert[bluefishDetailsEmbedType].toString(),
+        );
+        embeds.addAll(
+          _collectReferencedImageEmbeds(
+            detailsData.bodyDeltaJson,
+            depth: depth + 1,
+          ),
+        );
+      } catch (_) {
+        continue;
+      }
+    }
+
+    return embeds;
+  }
+
+  bool _removeImagePlaceholderFromDetailsEmbeds(String attachmentId) {
+    final deltaJson = _serializeControllerDelta();
+    var offset = 0;
+    final updates = <({int offset, BluefishDetailsEmbedData data})>[];
+
+    for (final operation in deltaJson) {
+      final insert = operation['insert'];
+      if (insert is String) {
+        offset += insert.length;
+        continue;
+      }
+
+      if (insert is! Map || !insert.containsKey(bluefishDetailsEmbedType)) {
+        offset += 1;
+        continue;
+      }
+
+      try {
+        final detailsData = BluefishDetailsEmbedData.fromJsonString(
+          insert[bluefishDetailsEmbedType].toString(),
+        );
+        final filteredBodyDelta = <Map<String, dynamic>>[];
+        var removed = false;
+
+        for (final bodyOperation in detailsData.bodyDeltaJson) {
+          final bodyInsert = bodyOperation['insert'];
+          if (bodyInsert is Map &&
+              bodyInsert.containsKey(bluefishImagePlaceholderEmbedType)) {
+            try {
+              final imageData =
+                  BluefishImagePlaceholderEmbedData.fromJsonString(
+                    bodyInsert[bluefishImagePlaceholderEmbedType].toString(),
+                  );
+              if (imageData.attachmentId == attachmentId) {
+                removed = true;
+                continue;
+              }
+            } catch (_) {
+              // Keep malformed embed operations untouched.
+            }
+          }
+
+          filteredBodyDelta.add(
+            Map<String, dynamic>.from(
+              jsonDecode(jsonEncode(bodyOperation)) as Map,
+            ),
+          );
+        }
+
+        if (!removed) {
+          offset += 1;
+          continue;
+        }
+
+        if (filteredBodyDelta.isEmpty ||
+            filteredBodyDelta.last['insert'] != '\n') {
+          filteredBodyDelta.add(const <String, dynamic>{'insert': '\n'});
+        }
+
+        updates.add((
+          offset: offset,
+          data: detailsData.copyWith(bodyDeltaJson: filteredBodyDelta),
+        ));
+      } catch (_) {
+        // Ignore malformed details embeds while cleaning image placeholders.
+      }
+
+      offset += 1;
+    }
+
+    if (updates.isEmpty) {
+      return false;
+    }
+
+    _isApplyingProgrammaticRichTextUpdate = true;
+    try {
+      for (final update in updates) {
+        _controller.replaceText(
+          update.offset,
+          1,
+          BluefishDetailsEmbed(update.data),
+          TextSelection.collapsed(offset: update.offset + 1),
+        );
+      }
+    } finally {
+      _isApplyingProgrammaticRichTextUpdate = false;
+    }
+
+    _handleRichTextChanged();
+    return true;
   }
 
   int? _findImagePlaceholderOffsetByAttachmentId(
