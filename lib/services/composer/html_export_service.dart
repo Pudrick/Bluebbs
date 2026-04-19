@@ -32,8 +32,9 @@ class HtmlExportService {
     }
 
     final fragment = html_parser.parseFragment(html);
+    final normalizedNodes = _normalizeBlockNodes(fragment.nodes);
     return ComposerNormalizedRichTextDocument(
-      nodes: _normalizeBlockNodes(fragment.nodes),
+      nodes: _trimTrailingArtifactParagraphAfterDivider(normalizedNodes),
     );
   }
 
@@ -91,6 +92,7 @@ class HtmlExportService {
       <String, _EmbedHtmlRenderer>{
         bluefishDetailsEmbedType: _renderDetailsEmbed,
         bluefishImagePlaceholderEmbedType: _renderImagePlaceholderEmbed,
+        bluefishDividerEmbedType: _renderDividerEmbed,
       };
 
   String _renderDetailsEmbed(String rawValue, _ExportContext context) {
@@ -107,6 +109,10 @@ class HtmlExportService {
     return _renderImagePlaceholder(data);
   }
 
+  String _renderDividerEmbed(String rawValue, _ExportContext context) {
+    return '<hr>';
+  }
+
   Map<String, dynamic> _normalizeOperation(Map<String, dynamic> operation) {
     final normalized = Map<String, dynamic>.from(operation);
     final insert = normalized['insert'];
@@ -120,12 +126,7 @@ class HtmlExportService {
     final customEmbedType = insert.keys
         .cast<Object?>()
         .whereType<String>()
-        .firstWhere(
-          (key) =>
-              key == bluefishDetailsEmbedType ||
-              key == bluefishImagePlaceholderEmbedType,
-          orElse: () => '',
-        );
+        .firstWhere(bluefishBlockEmbedTypes.contains, orElse: () => '');
     if (customEmbedType.isEmpty) {
       return normalized;
     }
@@ -834,6 +835,31 @@ class HtmlExportService {
       return child is ComposerNormalizedRichTextElementNode &&
           child.tagName == 'br';
     });
+  }
+
+  List<ComposerNormalizedRichTextNode>
+  _trimTrailingArtifactParagraphAfterDivider(
+    List<ComposerNormalizedRichTextNode> nodes,
+  ) {
+    if (nodes.length < 2) {
+      return nodes;
+    }
+
+    final lastNode = nodes.last;
+    final previousNode = nodes[nodes.length - 2];
+    if (previousNode is! ComposerNormalizedRichTextElementNode ||
+        previousNode.tagName != 'hr') {
+      return nodes;
+    }
+    if (lastNode is! ComposerNormalizedRichTextElementNode ||
+        lastNode.tagName != 'p') {
+      return nodes;
+    }
+    if (!_isSemanticallyEmptyInlineChildren(lastNode.children)) {
+      return nodes;
+    }
+
+    return nodes.sublist(0, nodes.length - 1);
   }
 
   String? _extractAlignment(html_dom.Element element) {

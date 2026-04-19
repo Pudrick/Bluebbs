@@ -73,6 +73,13 @@ class _DetailsEmbedCardState extends State<DetailsEmbedCard> {
       );
     }
 
+    void insertBodyDivider() {
+      _insertBlockEmbedWithLineBreaks(
+        controller: bodyController,
+        embed: const BluefishDividerEmbed(),
+      );
+    }
+
     final nextData = await showModalBottomSheet<BluefishDetailsEmbedData>(
       context: context,
       isScrollControlled: true,
@@ -121,6 +128,7 @@ class _DetailsEmbedCardState extends State<DetailsEmbedCard> {
                 const SizedBox(height: 8),
                 QuillComposerToolbar(
                   controller: bodyController,
+                  onInsertDivider: insertBodyDivider,
                   onInsertImagePlaceholder: insertBodyImage,
                 ),
                 const SizedBox(height: 12),
@@ -145,6 +153,7 @@ class _DetailsEmbedCardState extends State<DetailsEmbedCard> {
                         placeholder: '输入折叠内容',
                         scrollable: true,
                         embedBuilders: [
+                          _DetailsBodyDividerEmbedBuilder(readOnly: false),
                           _DetailsBodyImageEmbedBuilder(readOnly: false),
                         ],
                       ),
@@ -440,7 +449,73 @@ class _DetailsBodyPreviewState extends State<_DetailsBodyPreview> {
         config: const quill.QuillEditorConfig(
           scrollable: false,
           padding: EdgeInsets.zero,
-          embedBuilders: [_DetailsBodyImageEmbedBuilder(readOnly: true)],
+          embedBuilders: [
+            _DetailsBodyDividerEmbedBuilder(readOnly: true),
+            _DetailsBodyImageEmbedBuilder(readOnly: true),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DetailsBodyDividerEmbedBuilder extends quill.EmbedBuilder {
+  final bool readOnly;
+
+  const _DetailsBodyDividerEmbedBuilder({required this.readOnly});
+
+  @override
+  String get key => bluefishDividerEmbedType;
+
+  @override
+  Widget build(BuildContext context, quill.EmbedContext embedContext) {
+    final documentOffset = embedContext.node.documentOffset;
+    final colorScheme = Theme.of(context).colorScheme;
+    final isReadOnly = readOnly || embedContext.readOnly;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Container(
+        key: const ValueKey('details-body-divider-embed'),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.38),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: colorScheme.outlineVariant.withValues(alpha: 0.3),
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.horizontal_rule_rounded,
+              size: 18,
+              color: colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Container(
+                height: 1,
+                color: colorScheme.outlineVariant.withValues(alpha: 0.9),
+              ),
+            ),
+            if (!isReadOnly) ...[
+              const SizedBox(width: 8),
+              IconButton(
+                tooltip: '移除分割线',
+                visualDensity: VisualDensity.compact,
+                onPressed: () {
+                  embedContext.controller.replaceText(
+                    documentOffset,
+                    1,
+                    '',
+                    TextSelection.collapsed(offset: documentOffset),
+                  );
+                },
+                icon: const Icon(Icons.close_rounded, size: 18),
+              ),
+            ],
+          ],
         ),
       ),
     );

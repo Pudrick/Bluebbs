@@ -11,6 +11,7 @@ const Curve _toolbarAnimationCurve = Curves.easeOutCubic;
 
 class QuillComposerToolbar extends StatefulWidget {
   final quill.QuillController controller;
+  final VoidCallback onInsertDivider;
   final VoidCallback onInsertImagePlaceholder;
   final VoidCallback? onInsertDetails;
   final VoidCallback? onInsertVideoPlaceholder;
@@ -19,6 +20,7 @@ class QuillComposerToolbar extends StatefulWidget {
   const QuillComposerToolbar({
     super.key,
     required this.controller,
+    required this.onInsertDivider,
     required this.onInsertImagePlaceholder,
     this.onInsertDetails,
     this.onInsertVideoPlaceholder,
@@ -147,6 +149,11 @@ class _QuillComposerToolbarState extends State<QuillComposerToolbar> {
             options: _toolbarButtonOptions.backgroundColor,
             baseOptions: _toolbarButtonOptions.base,
           ),
+        _buildCustomActionButton(
+          onPressed: widget.onInsertDivider,
+          icon: Icons.horizontal_rule_rounded,
+          tooltip: '分割线',
+        ),
         _buildCustomActionButton(
           onPressed: widget.onInsertImagePlaceholder,
           icon: Icons.image_outlined,

@@ -277,6 +277,7 @@ class _RichTextModeSection extends StatelessWidget {
       children: [
         QuillComposerToolbar(
           controller: viewModel.richTextController,
+          onInsertDivider: viewModel.insertDividerEmbed,
           onInsertDetails: viewModel.insertDetailsEmbed,
           onInsertImagePlaceholder: viewModel.pickAndInsertImage,
         ),

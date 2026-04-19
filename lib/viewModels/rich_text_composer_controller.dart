@@ -165,6 +165,10 @@ class RichTextComposerController extends ChangeNotifier {
     );
   }
 
+  void insertDividerEmbed() {
+    _insertBlockEmbedWithLineBreaks(const BluefishDividerEmbed());
+  }
+
   Future<void> pickAndInsertImage() async {
     final imagePayload = await _pickImageAttachmentPayload();
     if (imagePayload == null) {

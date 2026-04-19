@@ -130,6 +130,10 @@ class ThreadComposeViewModel extends ChangeNotifier {
     _richTextComposer.insertDetailsEmbed();
   }
 
+  void insertDividerEmbed() {
+    _richTextComposer.insertDividerEmbed();
+  }
+
   Future<void> pickAndInsertImage() {
     return _richTextComposer.pickAndInsertImage();
   }

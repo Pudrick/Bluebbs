@@ -53,7 +53,8 @@ sealed class ComposerNormalizedRichTextNode {
 }
 
 @immutable
-class ComposerNormalizedRichTextCommentNode extends ComposerNormalizedRichTextNode {
+class ComposerNormalizedRichTextCommentNode
+    extends ComposerNormalizedRichTextNode {
   final String comment;
 
   const ComposerNormalizedRichTextCommentNode(this.comment);
@@ -70,7 +71,8 @@ class ComposerNormalizedRichTextCommentNode extends ComposerNormalizedRichTextNo
 }
 
 @immutable
-class ComposerNormalizedRichTextTextNode extends ComposerNormalizedRichTextNode {
+class ComposerNormalizedRichTextTextNode
+    extends ComposerNormalizedRichTextNode {
   final String text;
 
   const ComposerNormalizedRichTextTextNode(this.text);
@@ -136,7 +138,7 @@ String _escapeHtmlText(String input) {
 }
 
 String _escapeHtmlAttributeValue(String input) {
-  return _escapeHtmlText(input)
-      .replaceAll('"', '&quot;')
-      .replaceAll("'", '&#39;');
+  return _escapeHtmlText(
+    input,
+  ).replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 }

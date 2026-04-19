@@ -485,6 +485,7 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
                             if (hasContext) const SizedBox(height: 12),
                             QuillComposerToolbar(
                               controller: _composer.controller,
+                              onInsertDivider: _composer.insertDividerEmbed,
                               onInsertDetails: _insertDetailsEmbed,
                               onInsertImagePlaceholder: _pickAndInsertImage,
                               onInsertVideoPlaceholder:

@@ -5,9 +5,11 @@ import 'package:flutter_quill/flutter_quill.dart' as quill;
 
 const String bluefishDetailsEmbedType = 'bluefish-details';
 const String bluefishImagePlaceholderEmbedType = 'bluefish-image-placeholder';
+const String bluefishDividerEmbedType = 'divider';
 const Set<String> bluefishBlockEmbedTypes = <String>{
   bluefishDetailsEmbedType,
   bluefishImagePlaceholderEmbedType,
+  bluefishDividerEmbedType,
 };
 
 @immutable
@@ -206,4 +208,8 @@ class BluefishImagePlaceholderEmbed extends quill.Embeddable {
 
   BluefishImagePlaceholderEmbedData get embedData =>
       BluefishImagePlaceholderEmbedData.fromJsonString(data as String);
+}
+
+class BluefishDividerEmbed extends quill.Embeddable {
+  const BluefishDividerEmbed() : super(bluefishDividerEmbedType, 'hr');
 }
