@@ -156,6 +156,17 @@ class AppSettingsViewModel extends ChangeNotifier {
     );
   }
 
+  Future<void> updateAutoJumpToLastPageAfterReplySuccess(
+    bool autoJumpToLastPageAfterReplySuccess,
+  ) {
+    return _applyAndPersist(
+      _settings.copyWith(
+        autoJumpToLastPageAfterReplySuccess:
+            autoJumpToLastPageAfterReplySuccess,
+      ),
+    );
+  }
+
   Future<void> updateUnreadMessageBadgeRefreshIntervalSeconds(
     int unreadMessageBadgeRefreshIntervalSeconds,
   ) {

@@ -10,6 +10,7 @@ import '../models/composer/quill_draft_utils.dart';
 import '../models/composer/rich_text_composer_content.dart';
 import '../services/composer/content_export_service.dart';
 import '../services/composer/composer_image_picker_service.dart';
+import '../services/composer/composer_image_upload_service.dart';
 import '../services/composer/html_export_service.dart';
 import '../services/composer/json_v3_export_service.dart';
 import '../services/composer/pre_send_delta_post_processor.dart';
@@ -18,6 +19,7 @@ import '../services/composer/thread_video_upload_service.dart';
 class RichTextComposerController extends ChangeNotifier {
   final ThreadVideoUploadService _videoUploadService;
   final ComposerImagePickerService _imagePickerService;
+  final ComposerImageUploadService _imageUploadService;
   final ContentExportService _contentExportService;
   final HtmlExportService _htmlExportService;
   final JsonV3ExportService _jsonV3ExportService;
@@ -42,6 +44,7 @@ class RichTextComposerController extends ChangeNotifier {
     RichTextComposerContent? initialContent,
     ThreadVideoUploadService? videoUploadService,
     ComposerImagePickerService? imagePickerService,
+    ComposerImageUploadService? imageUploadService,
     ContentExportService? contentExportService,
     HtmlExportService? htmlExportService,
     JsonV3ExportService? jsonV3ExportService,
@@ -57,6 +60,8 @@ class RichTextComposerController extends ChangeNotifier {
            videoUploadService ?? const StubThreadVideoUploadService(),
        _imagePickerService =
            imagePickerService ?? DeviceComposerImagePickerService(),
+       _imageUploadService =
+           imageUploadService ?? const NoopComposerImageUploadService(),
        _contentExportService =
            contentExportService ?? const ContentExportService(),
        _htmlExportService = htmlExportService ?? const HtmlExportService(),
@@ -98,20 +103,23 @@ class RichTextComposerController extends ChangeNotifier {
   }
 
   ComposerNormalizedRichTextDocument buildSubmitNormalizedDocument() {
-    final processedDeltaJson = _preSendDeltaPostProcessor.process(
-      _content.deltaJson,
-      context: const ComposerDeltaPostProcessContext(
-        stage: ComposerDeltaPostProcessStage.submit,
-      ),
-    );
-    return _htmlExportService.buildNormalizedRichTextDocument(
-      processedDeltaJson,
-    );
+    return _buildSubmitNormalizedDocumentForContent(_content);
+  }
+
+  Future<ComposerNormalizedRichTextDocument>
+  buildSubmitNormalizedDocumentAsync() async {
+    await prepareImageAttachmentsForSubmit();
+    return buildSubmitNormalizedDocument();
   }
 
   RichTextComposerContent buildSubmitExportedContent() {
     final bodyHtml = buildSubmitNormalizedDocument().toHtml();
     return _content.copyWith(bodyHtml: bodyHtml, clearBodyHtml: false);
+  }
+
+  Future<RichTextComposerContent> buildSubmitExportedContentAsync() async {
+    await prepareImageAttachmentsForSubmit();
+    return buildSubmitExportedContent();
   }
 
   String buildSubmitJsonV3({bool pretty = false}) {
@@ -121,9 +129,142 @@ class RichTextComposerController extends ChangeNotifier {
     );
   }
 
+  Future<String> buildSubmitJsonV3Async({bool pretty = false}) async {
+    await prepareImageAttachmentsForSubmit();
+    return buildSubmitJsonV3(pretty: pretty);
+  }
+
   String buildSubmitContent() {
     return _contentExportService.exportDocument(
       buildSubmitNormalizedDocument(),
+    );
+  }
+
+  Future<String> buildSubmitContentAsync() async {
+    await prepareImageAttachmentsForSubmit();
+    return buildSubmitContent();
+  }
+
+  Future<void> prepareImageAttachmentsForSubmit() async {
+    final referencedEmbeds = _collectReferencedImageEmbeds(
+      _content.deltaJson,
+      depth: 0,
+    );
+    final uploadTargets = _content.attachments
+        .where(
+          (attachment) =>
+              attachment.type == ComposerAttachmentType.image &&
+              referencedEmbeds.containsKey(attachment.id) &&
+              (attachment.remoteUrl?.trim().isEmpty ?? true),
+        )
+        .toList(growable: false);
+    if (uploadTargets.isEmpty) {
+      return;
+    }
+
+    for (var index = 0; index < uploadTargets.length; index += 1) {
+      final targetId = uploadTargets[index].id;
+      final currentAttachment = _findAttachmentById(targetId);
+      if (currentAttachment == null) {
+        continue;
+      }
+
+      final existingRemoteUrl = currentAttachment.remoteUrl?.trim();
+      if (existingRemoteUrl != null && existingRemoteUrl.isNotEmpty) {
+        _replaceAttachmentForSubmit(
+          _rebuildAttachment(
+            currentAttachment,
+            uploadState: ComposerUploadState.uploaded,
+            remoteUrl: existingRemoteUrl,
+            progress: 1,
+          ),
+          notify: false,
+        );
+        continue;
+      }
+
+      _replaceAttachmentForSubmit(
+        _rebuildAttachment(
+          currentAttachment,
+          uploadState: ComposerUploadState.uploading,
+          progress: 0.35,
+        ),
+      );
+      setStatusMessage(
+        '正在上传图片 ${index + 1}/${uploadTargets.length}：${currentAttachment.label}',
+      );
+
+      try {
+        final uploadedAttachment = await _imageUploadService.uploadImage(
+          _findAttachmentById(targetId) ?? currentAttachment,
+        );
+        if (_isDisposed) {
+          return;
+        }
+
+        _replaceAttachmentForSubmit(
+          _rebuildAttachment(
+            uploadedAttachment,
+            uploadState: ComposerUploadState.uploaded,
+            remoteUrl: uploadedAttachment.remoteUrl,
+            progress: 1,
+          ),
+        );
+      } on ComposerImageUploadException catch (error) {
+        if (_isDisposed) {
+          rethrow;
+        }
+
+        _replaceAttachmentForSubmit(
+          _rebuildAttachment(
+            currentAttachment,
+            uploadState: ComposerUploadState.failed,
+            progress: 0,
+            errorMessage: error.message,
+          ),
+        );
+        setStatusMessage(error.message);
+        rethrow;
+      } catch (_) {
+        if (_isDisposed) {
+          rethrow;
+        }
+
+        const message = '图片上传失败，请稍后再试。';
+        _replaceAttachmentForSubmit(
+          _rebuildAttachment(
+            currentAttachment,
+            uploadState: ComposerUploadState.failed,
+            progress: 0,
+            errorMessage: message,
+          ),
+        );
+        setStatusMessage(message);
+        throw const ComposerImageUploadException(message);
+      }
+    }
+
+    setStatusMessage('图片已上传，正在生成发送内容。');
+  }
+
+  ComposerNormalizedRichTextDocument _buildSubmitNormalizedDocumentForContent(
+    RichTextComposerContent content,
+  ) {
+    final processedDeltaJson =
+        CompositePreSendDeltaPostProcessor(
+          processors: <PreSendDeltaPostProcessor>[
+            _preSendDeltaPostProcessor,
+            const ImageSourceDeltaPostProcessor(),
+          ],
+        ).process(
+          content.deltaJson,
+          context: ComposerDeltaPostProcessContext(
+            stage: ComposerDeltaPostProcessStage.submit,
+            attachments: content.attachments,
+          ),
+        );
+    return _htmlExportService.buildNormalizedRichTextDocument(
+      processedDeltaJson,
     );
   }
 
@@ -743,6 +884,65 @@ class RichTextComposerController extends ChangeNotifier {
       offset += 1;
     }
     return null;
+  }
+
+  ComposerAttachment? _findAttachmentById(String attachmentId) {
+    for (final attachment in _content.attachments) {
+      if (attachment.id == attachmentId) {
+        return attachment;
+      }
+    }
+    return null;
+  }
+
+  void _replaceAttachmentForSubmit(
+    ComposerAttachment nextAttachment, {
+    bool notify = true,
+  }) {
+    var changed = false;
+    final nextAttachments = _content.attachments
+        .map((attachment) {
+          if (attachment.id != nextAttachment.id) {
+            return attachment;
+          }
+          changed = true;
+          return nextAttachment;
+        })
+        .toList(growable: false);
+
+    if (!changed) {
+      return;
+    }
+
+    _content = _content.copyWith(
+      attachments: nextAttachments,
+      clearBodyHtml: true,
+    );
+    if (notify && !_isDisposed) {
+      notifyListeners();
+    }
+  }
+
+  ComposerAttachment _rebuildAttachment(
+    ComposerAttachment attachment, {
+    required ComposerUploadState uploadState,
+    String? remoteUrl,
+    double? progress,
+    String? errorMessage,
+  }) {
+    return ComposerAttachment(
+      id: attachment.id,
+      type: attachment.type,
+      uploadState: uploadState,
+      label: attachment.label,
+      localPath: attachment.localPath,
+      remoteUrl: remoteUrl ?? attachment.remoteUrl,
+      thumbnailUrl: attachment.thumbnailUrl,
+      duration: attachment.duration,
+      bytes: attachment.bytes,
+      progress: progress ?? attachment.progress,
+      errorMessage: errorMessage,
+    );
   }
 
   void _reloadController() {

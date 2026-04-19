@@ -22,6 +22,7 @@ Future<void> showThreadReplySheet({
   String? onlyEuid,
   String? onlyPuid,
   ThreadReplyService? service,
+  Future<void> Function(SingleReplyFloor reply)? onReplyTap,
   Future<void> Function(SingleReplyFloor reply)? onReportTap,
 }) {
   return showModalBottomSheet<void>(
@@ -40,6 +41,7 @@ Future<void> showThreadReplySheet({
         onlyEuid: onlyEuid,
         onlyPuid: onlyPuid,
         service: service,
+        onReplyTap: onReplyTap,
         onReportTap: onReportTap,
       );
     },
@@ -54,6 +56,7 @@ class ThreadReplySheet extends StatefulWidget {
   final String? onlyEuid;
   final String? onlyPuid;
   final ThreadReplyService? service;
+  final Future<void> Function(SingleReplyFloor reply)? onReplyTap;
   final Future<void> Function(SingleReplyFloor reply)? onReportTap;
 
   const ThreadReplySheet({
@@ -65,6 +68,7 @@ class ThreadReplySheet extends StatefulWidget {
     this.onlyEuid,
     this.onlyPuid,
     this.service,
+    this.onReplyTap,
     this.onReportTap,
   });
 
@@ -223,11 +227,17 @@ class _ThreadReplySheetState extends State<ThreadReplySheet> {
     _resetBodyScrollPosition();
   }
 
-  void _handleReplyTap(SingleReplyFloor reply) {
+  Future<void> _handleReplyTap(SingleReplyFloor reply) async {
     final floorLabel =
         reply.serverFloorNumber != null && reply.serverFloorNumber! > 0
         ? '回复给 ${reply.serverFloorNumber} 楼 · ${reply.meta.author.name}'
         : '回复给 ${reply.meta.author.name}';
+
+    if (widget.onReplyTap != null) {
+      Navigator.of(context).pop();
+      await widget.onReplyTap!(reply);
+      return;
+    }
 
     context.pushThreadReplyComposer(
       tid: widget.tid,
@@ -750,7 +760,9 @@ class _ThreadReplySheetState extends State<ThreadReplySheet> {
                     ),
                   );
                 },
-                onReplyTap: () => _handleReplyTap(reply),
+                onReplyTap: () {
+                  unawaited(_handleReplyTap(reply));
+                },
                 onReplyChainTap: reply.replyNum > 0
                     ? () => _openReplyChain(reply)
                     : null,

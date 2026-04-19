@@ -3,11 +3,23 @@ import 'package:bluefish/models/composer/composer_normalized_rich_text_document.
 class ContentExportService {
   const ContentExportService();
 
-  String exportDocument(ComposerNormalizedRichTextDocument document) {
-    return document.nodes.map(_exportBlockNode).join();
+  String exportDocument(
+    ComposerNormalizedRichTextDocument document, {
+    String blockSeparator = '',
+    bool mergeAdjacentParagraphs = false,
+  }) {
+    return _exportBlockSequence(
+      document.nodes,
+      blockSeparator,
+      mergeAdjacentParagraphs: mergeAdjacentParagraphs,
+    );
   }
 
-  String _exportBlockNode(ComposerNormalizedRichTextNode node) {
+  String _exportBlockNode(
+    ComposerNormalizedRichTextNode node, {
+    required String blockSeparator,
+    required bool mergeAdjacentParagraphs,
+  }) {
     if (node is ComposerNormalizedRichTextCommentNode) {
       return '';
     }
@@ -23,6 +35,11 @@ class ContentExportService {
       return '';
     }
 
+    final imageSource = _extractImageSource(node);
+    if (imageSource != null) {
+      return _exportImage(imageSource);
+    }
+
     switch (node.tagName) {
       case 'p':
         return _exportParagraph(node);
@@ -35,17 +52,33 @@ class ContentExportService {
         return _exportHeading(node);
       case 'ol':
       case 'ul':
-        return _exportList(node);
+        return _exportList(
+          node,
+          blockSeparator: blockSeparator,
+          mergeAdjacentParagraphs: mergeAdjacentParagraphs,
+        );
       case 'li':
-        return _exportListItem(node);
+        return _exportListItem(
+          node,
+          blockSeparator: blockSeparator,
+          mergeAdjacentParagraphs: mergeAdjacentParagraphs,
+        );
       case 'hr':
         return '<div class="slate-divider slate-hr"><hr style="background-color:#D9D9D9;height:1px;border:none" /></div>';
       case 'a':
         return _exportTopLevelAnchor(node);
       case 'details':
-        return _exportDetails(node);
+        return _exportDetails(
+          node,
+          blockSeparator: blockSeparator,
+          mergeAdjacentParagraphs: mergeAdjacentParagraphs,
+        );
       default:
-        final nestedBlocks = node.children.map(_exportBlockNode).join();
+        final nestedBlocks = _exportBlockSequence(
+          node.children,
+          blockSeparator,
+          mergeAdjacentParagraphs: mergeAdjacentParagraphs,
+        );
         if (nestedBlocks.isNotEmpty) {
           return nestedBlocks;
         }
@@ -78,27 +111,60 @@ class ContentExportService {
     );
   }
 
-  String _exportList(ComposerNormalizedRichTextElementNode element) {
+  String _exportList(
+    ComposerNormalizedRichTextElementNode element, {
+    required String blockSeparator,
+    required bool mergeAdjacentParagraphs,
+  }) {
+    final childrenHtml = _exportBlockSequence(
+      element.children,
+      blockSeparator,
+      mergeAdjacentParagraphs: mergeAdjacentParagraphs,
+      blockExporter: (child) => _exportListChild(
+        child,
+        blockSeparator: blockSeparator,
+        mergeAdjacentParagraphs: mergeAdjacentParagraphs,
+      ),
+    );
     final className = element.tagName == 'ol' ? 'slate-ol' : 'slate-ul';
-    final childrenHtml = element.children.map(_exportListChild).join();
     return '<${element.tagName} class="$className">$childrenHtml</${element.tagName}>';
   }
 
-  String _exportListChild(ComposerNormalizedRichTextNode child) {
+  String _exportListChild(
+    ComposerNormalizedRichTextNode child, {
+    required String blockSeparator,
+    required bool mergeAdjacentParagraphs,
+  }) {
     if (child is ComposerNormalizedRichTextCommentNode) {
       return '';
     }
 
     if (child is ComposerNormalizedRichTextElementNode &&
         child.tagName == 'li') {
-      return _exportListItem(child);
+      return _exportListItem(
+        child,
+        blockSeparator: blockSeparator,
+        mergeAdjacentParagraphs: mergeAdjacentParagraphs,
+      );
     }
 
-    return _exportBlockNode(child);
+    return _exportBlockNode(
+      child,
+      blockSeparator: blockSeparator,
+      mergeAdjacentParagraphs: mergeAdjacentParagraphs,
+    );
   }
 
-  String _exportListItem(ComposerNormalizedRichTextElementNode element) {
-    final childrenHtml = element.children.map(_exportBlockNode).join();
+  String _exportListItem(
+    ComposerNormalizedRichTextElementNode element, {
+    required String blockSeparator,
+    required bool mergeAdjacentParagraphs,
+  }) {
+    final childrenHtml = _exportBlockSequence(
+      element.children,
+      blockSeparator,
+      mergeAdjacentParagraphs: mergeAdjacentParagraphs,
+    );
     return '<li class="slate-li">${childrenHtml.isEmpty ? '<p></p>' : childrenHtml}</li>';
   }
 
@@ -118,7 +184,11 @@ class ContentExportService {
     return '<p>$anchorHtml</p>';
   }
 
-  String _exportDetails(ComposerNormalizedRichTextElementNode element) {
+  String _exportDetails(
+    ComposerNormalizedRichTextElementNode element, {
+    required String blockSeparator,
+    required bool mergeAdjacentParagraphs,
+  }) {
     final summary = element.children
         .whereType<ComposerNormalizedRichTextElementNode>()
         .firstWhere(
@@ -126,16 +196,22 @@ class ContentExportService {
           orElse: () =>
               ComposerNormalizedRichTextElementNode(tagName: 'summary'),
         );
-    final bodyHtml = element.children
-        .where(
-          (child) =>
-              child is! ComposerNormalizedRichTextElementNode ||
-              child.tagName != 'summary',
-        )
-        .map(_exportBlockNode)
-        .join();
+    final bodyHtml = _exportBlockSequence(
+      element.children.where(
+        (child) =>
+            child is! ComposerNormalizedRichTextElementNode ||
+            child.tagName != 'summary',
+      ),
+      blockSeparator,
+      mergeAdjacentParagraphs: mergeAdjacentParagraphs,
+    );
     final openAttribute = element.attributes.containsKey('open') ? ' open' : '';
     return '<details$openAttribute><summary>${_exportInlineNodes(summary.children)}</summary>${bodyHtml.isEmpty ? '<p></p>' : bodyHtml}</details>';
+  }
+
+  String _exportImage(String sourceUrl) {
+    final escapedSourceUrl = _escapeHtmlAttributeValue(sourceUrl);
+    return '<div class="slate-image" style="margin:0 auto"><img data-origin="$escapedSourceUrl" src="$escapedSourceUrl" /></div>';
   }
 
   String _exportInlineNodes(Iterable<ComposerNormalizedRichTextNode> nodes) {
@@ -372,6 +448,32 @@ class ContentExportService {
     return buffer.toString();
   }
 
+  String? _extractImageSource(ComposerNormalizedRichTextElementNode element) {
+    if (element.tagName == 'img') {
+      final src = element.attributes['src']?.trim();
+      return (src == null || src.isEmpty) ? null : src;
+    }
+
+    if (element.tagName != 'div' ||
+        element.attributes['data-hupu-node']?.trim() != 'image') {
+      return null;
+    }
+
+    for (final child in element.children) {
+      if (child is! ComposerNormalizedRichTextElementNode ||
+          child.tagName != 'img') {
+        continue;
+      }
+
+      final src = child.attributes['src']?.trim();
+      if (src != null && src.isNotEmpty) {
+        return src;
+      }
+    }
+
+    return null;
+  }
+
   _HeadingPresentation _headingPresentation(int level) {
     switch (level) {
       case 1:
@@ -387,6 +489,115 @@ class ContentExportService {
       default:
         return const _HeadingPresentation();
     }
+  }
+}
+
+String _exportBlockSequence(
+  Iterable<ComposerNormalizedRichTextNode> nodes,
+  String blockSeparator, {
+  required bool mergeAdjacentParagraphs,
+  String Function(ComposerNormalizedRichTextNode node)? blockExporter,
+}) {
+  final exportNode =
+      blockExporter ??
+      (ComposerNormalizedRichTextNode node) =>
+          _ContentExportServiceProxy.instance._exportBlockNodeProxy(
+            node,
+            blockSeparator: blockSeparator,
+            mergeAdjacentParagraphs: mergeAdjacentParagraphs,
+          );
+
+  final effectiveNodes = mergeAdjacentParagraphs
+      ? _mergeAdjacentParagraphNodes(nodes)
+      : nodes.toList(growable: false);
+  return _joinBlockHtml(effectiveNodes.map(exportNode), blockSeparator);
+}
+
+String _joinBlockHtml(Iterable<String> fragments, String blockSeparator) {
+  return fragments
+      .where((fragment) => fragment.isNotEmpty)
+      .join(blockSeparator);
+}
+
+List<ComposerNormalizedRichTextNode> _mergeAdjacentParagraphNodes(
+  Iterable<ComposerNormalizedRichTextNode> nodes,
+) {
+  final merged = <ComposerNormalizedRichTextNode>[];
+  ComposerNormalizedRichTextElementNode? bufferedParagraph;
+
+  void flushBufferedParagraph() {
+    if (bufferedParagraph == null) {
+      return;
+    }
+    merged.add(bufferedParagraph!);
+    bufferedParagraph = null;
+  }
+
+  for (final node in nodes) {
+    if (node is! ComposerNormalizedRichTextElementNode || node.tagName != 'p') {
+      flushBufferedParagraph();
+      merged.add(node);
+      continue;
+    }
+
+    if (bufferedParagraph == null) {
+      bufferedParagraph = node;
+      continue;
+    }
+
+    if (!_stringMapEquals(bufferedParagraph!.attributes, node.attributes)) {
+      flushBufferedParagraph();
+      bufferedParagraph = node;
+      continue;
+    }
+
+    bufferedParagraph = ComposerNormalizedRichTextElementNode(
+      tagName: 'p',
+      attributes: bufferedParagraph!.attributes,
+      children: <ComposerNormalizedRichTextNode>[
+        ...bufferedParagraph!.children,
+        const ComposerNormalizedRichTextTextNode('\n'),
+        ...node.children,
+      ],
+    );
+  }
+
+  flushBufferedParagraph();
+  return merged;
+}
+
+bool _stringMapEquals(Map<String, String> left, Map<String, String> right) {
+  if (identical(left, right)) {
+    return true;
+  }
+  if (left.length != right.length) {
+    return false;
+  }
+
+  for (final entry in left.entries) {
+    if (right[entry.key] != entry.value) {
+      return false;
+    }
+  }
+  return true;
+}
+
+class _ContentExportServiceProxy extends ContentExportService {
+  static const _ContentExportServiceProxy instance =
+      _ContentExportServiceProxy();
+
+  const _ContentExportServiceProxy();
+
+  String _exportBlockNodeProxy(
+    ComposerNormalizedRichTextNode node, {
+    required String blockSeparator,
+    required bool mergeAdjacentParagraphs,
+  }) {
+    return _exportBlockNode(
+      node,
+      blockSeparator: blockSeparator,
+      mergeAdjacentParagraphs: mergeAdjacentParagraphs,
+    );
   }
 }
 

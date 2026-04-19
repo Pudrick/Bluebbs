@@ -2,8 +2,12 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart' as quill;
+import 'package:provider/provider.dart';
 
+import '../../models/app_settings.dart';
 import '../../models/composer/quill_embed_models.dart';
+import '../../viewModels/app_settings_view_model.dart';
+import '../common/bluefish_shrinkable_image.dart';
 import 'composer_image_preview_provider.dart';
 import 'quill_composer_toolbar.dart';
 
@@ -658,6 +662,7 @@ class ImagePlaceholderEmbedCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final settings = Provider.of<AppSettingsViewModel?>(context)?.settings;
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final caption = data.caption?.trim();
@@ -666,6 +671,12 @@ class ImagePlaceholderEmbedCard extends StatelessWidget {
     final imageProvider = hasSourceLabel
         ? resolveComposerImageProvider(sourceLabel)
         : null;
+    final imageShrinkTriggerWidthFactor =
+        settings?.imageShrinkTriggerWidthFactor ??
+        AppSettings.defaultImageShrinkTriggerWidthFactor;
+    final imageShrinkTargetWidthFactor =
+        settings?.imageShrinkTargetWidthFactor ??
+        AppSettings.defaultImageShrinkTargetWidthFactor;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -684,8 +695,10 @@ class ImagePlaceholderEmbedCard extends StatelessWidget {
                         colorScheme: colorScheme,
                         textTheme: textTheme,
                       )
-                    : ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 420),
+                    : BluefishShrinkableImage(
+                        imageProvider: imageProvider,
+                        shrinkTriggerWidthFactor: imageShrinkTriggerWidthFactor,
+                        shrinkTargetWidthFactor: imageShrinkTargetWidthFactor,
                         child: Image(
                           key: const ValueKey('composer-image-preview'),
                           image: imageProvider,

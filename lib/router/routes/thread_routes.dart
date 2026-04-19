@@ -1,4 +1,3 @@
-import 'package:bluefish/models/composer/reply_draft.dart';
 import 'package:bluefish/widgets/composer/reply_composer_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:bluefish/pages/thread/thread_page.dart';
@@ -42,11 +41,14 @@ final threadRoutes = <RouteBase>[
         path: AppRoutes.threadReplyComposerPathSegment,
         name: AppRouteNames.threadReplyComposer,
         pageBuilder: (context, state) {
+          final tid = state.pathParameters[AppRoutes.threadIdParameter]?.trim();
+          final pid = state.pathParameters[AppRoutes.threadReplyIdParameter]
+              ?.trim();
           final routeData = ThreadReplyComposerRouteData.tryParse(state.extra);
           final contextLabel = routeData?.contextLabel;
           final contextPreview = routeData?.contextPreview;
 
-          return CustomTransitionPage<void>(
+          return CustomTransitionPage<ReplyComposerSubmitResult?>(
             key: state.pageKey,
             opaque: false,
             barrierDismissible: true,
@@ -67,12 +69,12 @@ final threadRoutes = <RouteBase>[
             child: ReplyComposerSheet(
               title: '发送回复',
               submitLabel: '发送',
+              threadId: tid,
+              quotePid: pid,
               contextLabel: contextLabel == null || contextLabel.isEmpty
                   ? '回复该内容'
                   : contextLabel,
               contextPreview: contextPreview,
-              initialDraft: ReplyDraft.empty(),
-              onSubmit: (_) async {},
             ),
           );
         },

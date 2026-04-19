@@ -153,7 +153,12 @@ class HtmlExportService {
   }
 
   String _renderImagePlaceholder(BluefishImagePlaceholderEmbedData data) {
-    return '<div data-hupu-node="image" data-bluefish-todo="image-htmlv3" data-bluefish-label="${_escapeHtml(data.label)}"></div>';
+    final sourceUrl = data.sourceUrl?.trim();
+    if (sourceUrl == null || sourceUrl.isEmpty) {
+      return '';
+    }
+    final escapedSourceUrl = _escapeHtml(sourceUrl);
+    return '<div data-hupu-node="image"><img src="$escapedSourceUrl"></div>';
   }
 
   String _escapeHtml(String input) {
@@ -196,7 +201,10 @@ class HtmlExportService {
       if (node is html_dom.Element) {
         if (_isImageNode(node)) {
           flushInlineBuffer();
-          normalized.add(_imageTodoCommentNode());
+          final imageNode = _normalizeImageElement(node);
+          if (imageNode != null) {
+            normalized.add(imageNode);
+          }
           continue;
         }
 
@@ -431,7 +439,10 @@ class HtmlExportService {
       if (node is html_dom.Element) {
         if (_isImageNode(node)) {
           flushInlineBuffer(forceEmptyParagraph: false);
-          children.add(_imageTodoCommentNode());
+          final imageNode = _normalizeImageElement(node);
+          if (imageNode != null) {
+            children.add(imageNode);
+          }
           continue;
         }
 
@@ -740,9 +751,23 @@ class HtmlExportService {
     );
   }
 
-  ComposerNormalizedRichTextCommentNode _imageTodoCommentNode() {
-    return const ComposerNormalizedRichTextCommentNode(
-      'TODO: image HTMLV3 not implemented yet',
+  ComposerNormalizedRichTextElementNode? _normalizeImageElement(
+    html_dom.Element element,
+  ) {
+    final src = _extractImageSource(element);
+    if (src == null || src.isEmpty) {
+      return null;
+    }
+
+    return ComposerNormalizedRichTextElementNode(
+      tagName: 'div',
+      attributes: const <String, String>{'data-hupu-node': 'image'},
+      children: <ComposerNormalizedRichTextNode>[
+        ComposerNormalizedRichTextElementNode(
+          tagName: 'img',
+          attributes: <String, String>{'src': src},
+        ),
+      ],
     );
   }
 
@@ -774,7 +799,8 @@ class HtmlExportService {
       return true;
     }
     return tagName == 'div' &&
-        element.attributes['data-hupu-node']?.trim() == 'image';
+        (element.attributes['data-hupu-node']?.trim() == 'image' ||
+            element.classes.contains('slate-image'));
   }
 
   bool _isAlignmentWrapperNode(html_dom.Element element) {
@@ -932,6 +958,17 @@ class HtmlExportService {
   String? _extractInlineBackgroundColor(html_dom.Element element) {
     final styles = _parseStyleDeclarations(element.attributes['style']);
     return _normalizeBackgroundColorValue(styles['background-color']);
+  }
+
+  String? _extractImageSource(html_dom.Element element) {
+    if (element.localName?.toLowerCase() == 'img') {
+      final src = element.attributes['src']?.trim();
+      return (src == null || src.isEmpty) ? null : src;
+    }
+
+    final imageElement = element.querySelector('img');
+    final src = imageElement?.attributes['src']?.trim();
+    return (src == null || src.isEmpty) ? null : src;
   }
 
   _NormalizedLinkMark? _extractLinkMark(html_dom.Element anchor) {

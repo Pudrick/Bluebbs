@@ -26,6 +26,8 @@ class AppSettingsStore {
       'settings.default_collapse_lighted_replies';
   static const String _autoProbeThreadRecommendStatusKey =
       'settings.auto_probe_thread_recommend_status';
+  static const String _autoJumpToLastPageAfterReplySuccessKey =
+      'settings.auto_jump_to_last_page_after_reply_success';
   static const String _unreadMessageBadgeRefreshIntervalSecondsKey =
       'settings.unread_message_badge_refresh_interval_seconds';
   static const String _showLightUnreadBadgeKey =
@@ -94,6 +96,9 @@ class AppSettingsStore {
       autoProbeThreadRecommendStatus:
           prefs.getBool(_autoProbeThreadRecommendStatusKey) ??
           AppSettings.defaults.autoProbeThreadRecommendStatus,
+      autoJumpToLastPageAfterReplySuccess:
+          prefs.getBool(_autoJumpToLastPageAfterReplySuccessKey) ??
+          AppSettings.defaults.autoJumpToLastPageAfterReplySuccess,
       unreadMessageBadgeRefreshIntervalSeconds:
           prefs.getInt(_unreadMessageBadgeRefreshIntervalSecondsKey) ??
           AppSettings.defaults.unreadMessageBadgeRefreshIntervalSeconds,
@@ -156,6 +161,10 @@ class AppSettingsStore {
     await prefs.setBool(
       _autoProbeThreadRecommendStatusKey,
       settings.autoProbeThreadRecommendStatus,
+    );
+    await prefs.setBool(
+      _autoJumpToLastPageAfterReplySuccessKey,
+      settings.autoJumpToLastPageAfterReplySuccess,
     );
     await prefs.setInt(
       _unreadMessageBadgeRefreshIntervalSecondsKey,
@@ -221,6 +230,7 @@ class AppSettingsStore {
     await prefs.remove(_generateJumpLogsKey);
     await prefs.remove(_defaultCollapseLightedRepliesKey);
     await prefs.remove(_autoProbeThreadRecommendStatusKey);
+    await prefs.remove(_autoJumpToLastPageAfterReplySuccessKey);
     await prefs.remove(_unreadMessageBadgeRefreshIntervalSecondsKey);
     await prefs.remove(_showLightUnreadBadgeKey);
     await prefs.remove(_showFollowUnreadBadgeKey);

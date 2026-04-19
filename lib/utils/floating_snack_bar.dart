@@ -20,6 +20,32 @@ void showFloatingSnackBar(
     return;
   }
 
+  showFloatingSnackBarWithMessenger(
+    context,
+    messenger,
+    message,
+    maxWidth: maxWidth,
+  );
+}
+
+void showFloatingSnackBarWithMessenger(
+  BuildContext context,
+  ScaffoldMessengerState messenger,
+  String message, {
+  double maxWidth = _defaultSnackBarMaxWidth,
+}) {
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      _buildFloatingSnackBar(context, message, maxWidth: maxWidth),
+    );
+}
+
+SnackBar _buildFloatingSnackBar(
+  BuildContext context,
+  String message, {
+  double maxWidth = _defaultSnackBarMaxWidth,
+}) {
   final mediaQuery = MediaQuery.maybeOf(context);
   final double? width = switch (mediaQuery) {
     null => maxWidth,
@@ -32,15 +58,11 @@ void showFloatingSnackBar(
     ),
   };
 
-  messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(message),
-        behavior: SnackBarBehavior.floating,
-        width: width,
-      ),
-    );
+  return SnackBar(
+    content: Text(message),
+    behavior: SnackBarBehavior.floating,
+    width: width,
+  );
 }
 
 double? _resolveSnackBarWidth({

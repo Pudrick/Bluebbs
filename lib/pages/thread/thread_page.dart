@@ -16,6 +16,7 @@ import 'package:bluefish/services/thread/thread_gift_service.dart';
 import 'package:bluefish/services/thread/thread_recommend_action_service.dart';
 import 'package:bluefish/services/thread/thread_report_service.dart';
 import 'package:bluefish/userdata/thread_recommend_status_store.dart';
+import 'package:bluefish/utils/floating_snack_bar.dart';
 import 'package:bluefish/utils/result.dart';
 import 'package:bluefish/viewModels/app_settings_view_model.dart';
 import 'package:bluefish/viewModels/thread_detail_view_model.dart';
@@ -39,6 +40,85 @@ const double _threadBottomBarWideReserveWidth = 24;
 const double _threadBottomBarReserveDecayStartWidth = 600;
 const double _threadBottomBarReserveDecayEndWidth = 1024;
 
+class _ThreadRepliesSectionDivider extends StatelessWidget {
+  final double contentMaxWidth;
+
+  const _ThreadRepliesSectionDivider({required this.contentMaxWidth});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final textTheme = theme.textTheme;
+    final cardMaxWidth = contentMaxWidth.isFinite
+        ? contentMaxWidth + 24
+        : double.infinity;
+
+    Widget child = Row(
+      children: [
+        Expanded(
+          child: Divider(
+            color: colorScheme.outlineVariant.withValues(alpha: 0.72),
+            thickness: 1,
+            height: 1,
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Container(
+            key: const ValueKey('thread-replies-section-divider'),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: colorScheme.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: colorScheme.outlineVariant.withValues(alpha: 0.55),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.forum_outlined,
+                  size: 18,
+                  color: colorScheme.primary,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '全部回复',
+                  style: textTheme.labelLarge?.copyWith(
+                    color: colorScheme.onSurface,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Expanded(
+          child: Divider(
+            color: colorScheme.outlineVariant.withValues(alpha: 0.72),
+            thickness: 1,
+            height: 1,
+          ),
+        ),
+      ],
+    );
+
+    if (cardMaxWidth.isFinite) {
+      child = Align(
+        alignment: Alignment.center,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: cardMaxWidth),
+          child: child,
+        ),
+      );
+    }
+
+    return child;
+  }
+}
+
 class _ThreadReportReasonOption {
   final String typeId;
   final String content;
@@ -46,6 +126,16 @@ class _ThreadReportReasonOption {
   const _ThreadReportReasonOption({
     required this.typeId,
     required this.content,
+  });
+}
+
+class _ReplySuccessDialogResult {
+  final bool shouldJump;
+  final bool dontShowAgain;
+
+  const _ReplySuccessDialogResult({
+    required this.shouldJump,
+    required this.dontShowAgain,
   });
 }
 
@@ -247,6 +337,151 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
 
     _scrollController.jumpTo(target);
     _settleJumpToEdge(toTop: toTop);
+  }
+
+  Future<void> _openReplyComposer({
+    String? quotePid,
+    String? contextLabel,
+    String? contextPreview,
+  }) async {
+    final result = await showReplyComposerSheet(
+      context: context,
+      threadId: context.read<ThreadDetailViewModel>().tid,
+      quotePid: quotePid,
+      title: '发送回复',
+      contextLabel: contextLabel,
+      contextPreview: contextPreview,
+    );
+    if (!mounted || result == null) {
+      return;
+    }
+
+    await _handleReplySubmitSuccess();
+  }
+
+  Future<void> _handleReplySubmitSuccess() async {
+    final settingsViewModel = context.read<AppSettingsViewModel>();
+    final shouldAutoJump =
+        settingsViewModel.settings.autoJumpToLastPageAfterReplySuccess;
+
+    if (shouldAutoJump) {
+      await _jumpToLastPageAndRefresh();
+      return;
+    }
+
+    final decision = await _showReplySuccessDialog();
+    if (!mounted || decision == null) {
+      return;
+    }
+
+    if (decision.dontShowAgain && decision.shouldJump) {
+      await settingsViewModel.updateAutoJumpToLastPageAfterReplySuccess(true);
+      if (!mounted) {
+        return;
+      }
+    }
+
+    if (!decision.shouldJump) {
+      return;
+    }
+
+    await _jumpToLastPageAndRefresh();
+  }
+
+  Future<_ReplySuccessDialogResult?> _showReplySuccessDialog() {
+    var dontShowAgain = false;
+
+    return showDialog<_ReplySuccessDialogResult>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            return AlertDialog(
+              key: const ValueKey('reply-success-dialog'),
+              title: const Text('发送成功'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('是否跳转至末页并刷新？'),
+                  const SizedBox(height: 12),
+                  CheckboxListTile.adaptive(
+                    key: const ValueKey('reply-success-auto-jump-checkbox'),
+                    contentPadding: EdgeInsets.zero,
+                    value: dontShowAgain,
+                    title: const Text('不再显示'),
+                    subtitle: const Text('勾选并选择“跳转并刷新”后，下次会直接自动跳转。'),
+                    onChanged: (value) {
+                      setDialogState(() {
+                        dontShowAgain = value ?? false;
+                      });
+                    },
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () {
+                    Navigator.of(dialogContext).pop(
+                      const _ReplySuccessDialogResult(
+                        shouldJump: false,
+                        dontShowAgain: false,
+                      ),
+                    );
+                  },
+                  child: const Text('留在当前页'),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    Navigator.of(dialogContext).pop(
+                      _ReplySuccessDialogResult(
+                        shouldJump: true,
+                        dontShowAgain: dontShowAgain,
+                      ),
+                    );
+                  },
+                  child: const Text('跳转并刷新'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _jumpToLastPageAndRefresh() async {
+    final viewModel = context.read<ThreadDetailViewModel>();
+    _clearPendingTarget();
+    if (viewModel.hasAuthorFilter) {
+      await viewModel.clearAuthorFilter();
+      if (!mounted) {
+        return;
+      }
+    }
+
+    final lastKnownPage = viewModel.totalPages;
+    viewModel.invalidateCache();
+    _scrollToTopIfNeeded();
+
+    if (viewModel.currentPage == lastKnownPage) {
+      await viewModel.refresh();
+    } else {
+      await viewModel.jumpToPage(lastKnownPage);
+    }
+
+    if (!mounted) {
+      return;
+    }
+
+    final resolvedLastPage = viewModel.totalPages;
+    if (viewModel.currentPage != resolvedLastPage) {
+      await viewModel.jumpToPage(resolvedLastPage);
+      if (!mounted) {
+        return;
+      }
+    }
   }
 
   void _settleJumpToEdge({required bool toTop, int attempt = 0}) {
@@ -556,12 +791,7 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
   }
 
   void _showTransientSnackBar(String message) {
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    messenger
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
-      );
+    showFloatingSnackBar(context, message);
   }
 
   void _ensureThreadCollectStatusHydrated({required String tid}) {
@@ -1888,6 +2118,9 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
                   final double contentBodyMaxWidth = _contentBodyMaxWidth(
                     constraints.maxWidth,
                   );
+                  final hasLightedRepliesSection =
+                      viewModel.currentPage == 1 &&
+                      data.lightedReplies.isNotEmpty;
 
                   return Stack(
                     fit: StackFit.expand,
@@ -1992,8 +2225,7 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
                                       ),
                                     ),
 
-                                  if (viewModel.currentPage == 1 &&
-                                      data.lightedReplies.isNotEmpty)
+                                  if (hasLightedRepliesSection)
                                     SliverPadding(
                                       padding: EdgeInsets.symmetric(
                                         horizontal: horizontalPadding,
@@ -2083,20 +2315,18 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
                                         },
                                         onReplyTapBuilder: (reply) {
                                           return () {
-                                            context.pushThreadReplyComposer(
-                                              tid: viewModel.tid,
-                                              pid: reply.pid,
-                                              page: viewModel.currentPage,
-                                              onlyEuid: viewModel.filterEuid,
-                                              onlyPuid: viewModel.filterPuid,
-                                              contextLabel:
-                                                  _lightedReplyContextLabel(
-                                                    reply,
-                                                  ),
-                                              contextPreview:
-                                                  _replyContextPreviewFromHtml(
-                                                    reply.contentHtml,
-                                                  ),
+                                            unawaited(
+                                              _openReplyComposer(
+                                                quotePid: reply.pid,
+                                                contextLabel:
+                                                    _lightedReplyContextLabel(
+                                                      reply,
+                                                    ),
+                                                contextPreview:
+                                                    _replyContextPreviewFromHtml(
+                                                      reply.contentHtml,
+                                                    ),
+                                              ),
                                             );
                                           };
                                         },
@@ -2142,16 +2372,48 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
                                                       threadReportService,
                                                 );
                                               },
+                                              onReplyTap: (targetReply) {
+                                                return _openReplyComposer(
+                                                  quotePid: targetReply.pid,
+                                                  contextLabel:
+                                                      targetReply.serverFloorNumber !=
+                                                              null &&
+                                                          targetReply
+                                                                  .serverFloorNumber! >
+                                                              0
+                                                      ? '回复给 ${targetReply.serverFloorNumber} 楼 · ${targetReply.meta.author.name}'
+                                                      : '回复给 ${targetReply.meta.author.name}',
+                                                  contextPreview:
+                                                      _replyContextPreviewFromHtml(
+                                                        targetReply.contentHtml,
+                                                      ),
+                                                );
+                                              },
                                             );
                                           };
                                         },
                                       ),
                                     ),
 
+                                  if (hasLightedRepliesSection)
+                                    SliverPadding(
+                                      padding: EdgeInsets.fromLTRB(
+                                        horizontalPadding,
+                                        16,
+                                        horizontalPadding,
+                                        10,
+                                      ),
+                                      sliver: SliverToBoxAdapter(
+                                        child: _ThreadRepliesSectionDivider(
+                                          contentMaxWidth: contentBodyMaxWidth,
+                                        ),
+                                      ),
+                                    ),
+
                                   SliverPadding(
                                     padding: EdgeInsets.fromLTRB(
                                       horizontalPadding,
-                                      8,
+                                      hasLightedRepliesSection ? 0 : 8,
                                       horizontalPadding,
                                       0,
                                     ),
@@ -2261,18 +2523,16 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
                                                     );
                                                   },
                                             onReplyTap: () {
-                                              context.pushThreadReplyComposer(
-                                                tid: viewModel.tid,
-                                                pid: reply.pid,
-                                                page: viewModel.currentPage,
-                                                onlyEuid: viewModel.filterEuid,
-                                                onlyPuid: viewModel.filterPuid,
-                                                contextLabel:
-                                                    '回复给 $displayFloorNumber 楼 · ${reply.meta.author.name}',
-                                                contextPreview:
-                                                    _replyContextPreviewFromHtml(
-                                                      reply.contentHtml,
-                                                    ),
+                                              unawaited(
+                                                _openReplyComposer(
+                                                  quotePid: reply.pid,
+                                                  contextLabel:
+                                                      '回复给 $displayFloorNumber 楼 · ${reply.meta.author.name}',
+                                                  contextPreview:
+                                                      _replyContextPreviewFromHtml(
+                                                        reply.contentHtml,
+                                                      ),
+                                                ),
                                               );
                                             },
                                             onReportTap: () {
@@ -2313,6 +2573,25 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
                                                           pid: targetReply.pid,
                                                           threadReportService:
                                                               threadReportService,
+                                                        );
+                                                      },
+                                                      onReplyTap: (targetReply) {
+                                                        return _openReplyComposer(
+                                                          quotePid:
+                                                              targetReply.pid,
+                                                          contextLabel:
+                                                              targetReply.serverFloorNumber !=
+                                                                      null &&
+                                                                  targetReply
+                                                                          .serverFloorNumber! >
+                                                                      0
+                                                              ? '回复给 ${targetReply.serverFloorNumber} 楼 · ${targetReply.meta.author.name}'
+                                                              : '回复给 ${targetReply.meta.author.name}',
+                                                          contextPreview:
+                                                              _replyContextPreviewFromHtml(
+                                                                targetReply
+                                                                    .contentHtml,
+                                                              ),
                                                         );
                                                       },
                                                     );
@@ -2519,20 +2798,11 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
                     FloatingActionButton(
                       heroTag: 'thread_detail_reply_fab',
                       onPressed: () {
-                        showReplyComposerSheet(
-                          context: context,
-                          title: '发送回复',
-                          contextLabel: '当前帖子',
-                          contextPreview: data.mainFloor.title,
-                          onSubmit: (draft) async {
-                            if (!draft.hasPublishableContent) {
-                              return;
-                            }
-                            // TODO: Implement reply submission
-                            // After successful submission:
-                            // viewModel.invalidateCache();
-                            // viewModel.refresh();
-                          },
+                        unawaited(
+                          _openReplyComposer(
+                            contextLabel: '当前帖子',
+                            contextPreview: data.mainFloor.title,
+                          ),
                         );
                       },
                       tooltip: '发送回复',

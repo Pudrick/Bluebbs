@@ -252,7 +252,7 @@ class SettingsPage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '控制 HTML 大图初始缩小策略。',
+                      '控制浏览态和编辑器中的大图初始缩小策略。',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
@@ -396,6 +396,19 @@ class SettingsPage extends StatelessWidget {
                   value: settings.defaultCollapseLightedReplies,
                   onChanged:
                       settingsViewModel.updateDefaultCollapseLightedReplies,
+                ),
+              ),
+              const SizedBox(height: 16),
+              _SettingsSection(
+                title: '回复',
+                child: _SettingsSwitchTile(
+                  key: const ValueKey('settings-reply-auto-jump'),
+                  leading: const Icon(Icons.last_page_rounded),
+                  title: const Text('回复成功后自动跳转末页刷新'),
+                  subtitle: const Text('关闭时会先弹确认框；开启后将直接跳转。'),
+                  value: settings.autoJumpToLastPageAfterReplySuccess,
+                  onChanged: settingsViewModel
+                      .updateAutoJumpToLastPageAfterReplySuccess,
                 ),
               ),
               const SizedBox(height: 16),

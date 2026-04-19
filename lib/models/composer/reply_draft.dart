@@ -8,11 +8,13 @@ class ReplyDraft {
   final List<Map<String, dynamic>> deltaJson;
   final List<ComposerAttachment> attachments;
   final String? bodyHtml;
+  final String? content;
 
   const ReplyDraft({
     required this.deltaJson,
     this.attachments = const <ComposerAttachment>[],
     this.bodyHtml,
+    this.content,
   });
 
   factory ReplyDraft.empty() =>
@@ -42,15 +44,20 @@ class ReplyDraft {
     List<Map<String, dynamic>>? deltaJson,
     List<ComposerAttachment>? attachments,
     String? bodyHtml,
+    String? content,
     bool clearBodyHtml = false,
   }) {
-    return ReplyDraft.fromComposerContent(
-      composerContent.copyWith(
-        deltaJson: deltaJson,
-        attachments: attachments,
-        bodyHtml: bodyHtml,
-        clearBodyHtml: clearBodyHtml,
-      ),
+    final nextComposerContent = composerContent.copyWith(
+      deltaJson: deltaJson,
+      attachments: attachments,
+      bodyHtml: bodyHtml,
+      clearBodyHtml: clearBodyHtml,
+    );
+    return ReplyDraft(
+      deltaJson: nextComposerContent.deltaJson,
+      attachments: nextComposerContent.attachments,
+      bodyHtml: nextComposerContent.bodyHtml,
+      content: content ?? this.content,
     );
   }
 }

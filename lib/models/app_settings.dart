@@ -54,6 +54,7 @@ class AppSettings {
   static const bool defaultGenerateJumpLogs = true;
   static const bool defaultCollapseLightedRepliesEnabled = false;
   static const bool defaultAutoProbeThreadRecommendStatus = false;
+  static const bool defaultAutoJumpToLastPageAfterReplySuccess = false;
   static const int minUnreadMessageBadgeRefreshIntervalSeconds = 0;
   static const int maxUnreadMessageBadgeRefreshIntervalSeconds = 86400;
   static const int defaultUnreadMessageBadgeRefreshIntervalSeconds = 60;
@@ -78,6 +79,8 @@ class AppSettings {
     generateJumpLogs: defaultGenerateJumpLogs,
     defaultCollapseLightedReplies: defaultCollapseLightedRepliesEnabled,
     autoProbeThreadRecommendStatus: defaultAutoProbeThreadRecommendStatus,
+    autoJumpToLastPageAfterReplySuccess:
+        defaultAutoJumpToLastPageAfterReplySuccess,
     unreadMessageBadgeRefreshIntervalSeconds:
         defaultUnreadMessageBadgeRefreshIntervalSeconds,
     showLightUnreadBadge: defaultShowLightUnreadBadge,
@@ -102,6 +105,7 @@ class AppSettings {
   final bool generateJumpLogs;
   final bool defaultCollapseLightedReplies;
   final bool autoProbeThreadRecommendStatus;
+  final bool autoJumpToLastPageAfterReplySuccess;
   final int unreadMessageBadgeRefreshIntervalSeconds;
   final bool showLightUnreadBadge;
   final bool showFollowUnreadBadge;
@@ -125,6 +129,7 @@ class AppSettings {
     required this.generateJumpLogs,
     required this.defaultCollapseLightedReplies,
     required this.autoProbeThreadRecommendStatus,
+    required this.autoJumpToLastPageAfterReplySuccess,
     required this.unreadMessageBadgeRefreshIntervalSeconds,
     required this.showLightUnreadBadge,
     required this.showFollowUnreadBadge,
@@ -151,6 +156,8 @@ class AppSettings {
         AppSettings.defaultCollapseLightedRepliesEnabled,
     bool autoProbeThreadRecommendStatus =
         AppSettings.defaultAutoProbeThreadRecommendStatus,
+    bool autoJumpToLastPageAfterReplySuccess =
+        AppSettings.defaultAutoJumpToLastPageAfterReplySuccess,
     int unreadMessageBadgeRefreshIntervalSeconds =
         AppSettings.defaultUnreadMessageBadgeRefreshIntervalSeconds,
     bool showLightUnreadBadge = AppSettings.defaultShowLightUnreadBadge,
@@ -191,6 +198,7 @@ class AppSettings {
       generateJumpLogs: generateJumpLogs,
       defaultCollapseLightedReplies: defaultCollapseLightedReplies,
       autoProbeThreadRecommendStatus: autoProbeThreadRecommendStatus,
+      autoJumpToLastPageAfterReplySuccess: autoJumpToLastPageAfterReplySuccess,
       unreadMessageBadgeRefreshIntervalSeconds:
           _normalizeUnreadMessageBadgeRefreshIntervalSeconds(
             unreadMessageBadgeRefreshIntervalSeconds,
@@ -223,6 +231,7 @@ class AppSettings {
     bool? generateJumpLogs,
     bool? defaultCollapseLightedReplies,
     bool? autoProbeThreadRecommendStatus,
+    bool? autoJumpToLastPageAfterReplySuccess,
     int? unreadMessageBadgeRefreshIntervalSeconds,
     bool? showLightUnreadBadge,
     bool? showFollowUnreadBadge,
@@ -253,6 +262,9 @@ class AppSettings {
           defaultCollapseLightedReplies ?? this.defaultCollapseLightedReplies,
       autoProbeThreadRecommendStatus:
           autoProbeThreadRecommendStatus ?? this.autoProbeThreadRecommendStatus,
+      autoJumpToLastPageAfterReplySuccess:
+          autoJumpToLastPageAfterReplySuccess ??
+          this.autoJumpToLastPageAfterReplySuccess,
       unreadMessageBadgeRefreshIntervalSeconds:
           unreadMessageBadgeRefreshIntervalSeconds ??
           this.unreadMessageBadgeRefreshIntervalSeconds,
@@ -376,6 +388,8 @@ class AppSettings {
         other.defaultCollapseLightedReplies == defaultCollapseLightedReplies &&
         other.autoProbeThreadRecommendStatus ==
             autoProbeThreadRecommendStatus &&
+        other.autoJumpToLastPageAfterReplySuccess ==
+            autoJumpToLastPageAfterReplySuccess &&
         other.unreadMessageBadgeRefreshIntervalSeconds ==
             unreadMessageBadgeRefreshIntervalSeconds &&
         other.showLightUnreadBadge == showLightUnreadBadge &&
@@ -402,6 +416,7 @@ class AppSettings {
     generateJumpLogs,
     defaultCollapseLightedReplies,
     autoProbeThreadRecommendStatus,
+    autoJumpToLastPageAfterReplySuccess,
     unreadMessageBadgeRefreshIntervalSeconds,
     showLightUnreadBadge,
     showFollowUnreadBadge,

@@ -1,13 +1,17 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../../auth/auth_session_manager.dart';
 import '../../models/composer/quill_embed_models.dart';
 import '../../models/composer/reply_draft.dart';
+import '../../models/composer/thread_draft.dart';
+import '../../network/http_client.dart';
 import '../../services/composer/composer_image_picker_service.dart';
-import '../../services/composer/pre_send_delta_post_processor.dart';
+import '../../services/composer/composer_image_upload_service.dart';
 import 'package:bluefish/services/composer/thread_publish_service.dart';
-import 'package:bluefish/services/composer/thread_video_upload_service.dart';
+import '../../utils/floating_snack_bar.dart';
 import '../../viewModels/rich_text_composer_controller.dart';
 import 'composer_accessory_panel.dart';
 import 'quill_composer_editor.dart';
@@ -19,6 +23,13 @@ const Duration replyComposerSheetTransitionDuration = Duration(
 const Duration replyComposerSheetReverseTransitionDuration = Duration(
   milliseconds: 180,
 );
+
+class ReplyComposerSubmitResult {
+  final ReplyDraft draft;
+  final ComposerSubmissionReceipt? receipt;
+
+  const ReplyComposerSubmitResult({required this.draft, this.receipt});
+}
 
 Widget buildReplyComposerSheetTransition({
   required Animation<double> animation,
@@ -47,23 +58,21 @@ Widget buildReplyComposerSheetTransition({
   );
 }
 
-Future<ReplyDraft?> showReplyComposerSheet({
+Future<ReplyComposerSubmitResult?> showReplyComposerSheet({
   required BuildContext context,
+  String? threadId,
+  String? quotePid,
   String title = '发送回复',
   String submitLabel = '发送',
   String placeholder = '写下你的回复',
   String? contextLabel,
   String? contextPreview,
-  ReplyDraft? initialDraft,
   bool allowVideoAttachments = false,
   bool closeOnSubmit = true,
-  Future<void> Function(ReplyDraft draft)? onSubmit,
-  ThreadPublishService? publishService,
-  ThreadVideoUploadService? videoUploadService,
   ComposerImagePickerService? imagePickerService,
-  PreSendDeltaPostProcessor? preSendDeltaPostProcessor,
+  ComposerImageUploadService? imageUploadService,
 }) {
-  return showGeneralDialog<ReplyDraft>(
+  return showGeneralDialog<ReplyComposerSubmitResult>(
     context: context,
     barrierDismissible: true,
     barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
@@ -79,17 +88,15 @@ Future<ReplyDraft?> showReplyComposerSheet({
       return ReplyComposerSheet(
         title: title,
         submitLabel: submitLabel,
+        threadId: threadId,
+        quotePid: quotePid,
         placeholder: placeholder,
         contextLabel: contextLabel,
         contextPreview: contextPreview,
-        initialDraft: initialDraft ?? ReplyDraft.empty(),
         allowVideoAttachments: allowVideoAttachments,
         closeOnSubmit: closeOnSubmit,
-        onSubmit: onSubmit,
-        publishService: publishService,
-        videoUploadService: videoUploadService,
         imagePickerService: imagePickerService,
-        preSendDeltaPostProcessor: preSendDeltaPostProcessor,
+        imageUploadService: imageUploadService,
       );
     },
   );
@@ -98,33 +105,29 @@ Future<ReplyDraft?> showReplyComposerSheet({
 class ReplyComposerSheet extends StatefulWidget {
   final String title;
   final String submitLabel;
+  final String? threadId;
+  final String? quotePid;
   final String placeholder;
   final String? contextLabel;
   final String? contextPreview;
-  final ReplyDraft initialDraft;
   final bool allowVideoAttachments;
   final bool closeOnSubmit;
-  final Future<void> Function(ReplyDraft draft)? onSubmit;
-  final ThreadPublishService? publishService;
-  final ThreadVideoUploadService? videoUploadService;
   final ComposerImagePickerService? imagePickerService;
-  final PreSendDeltaPostProcessor? preSendDeltaPostProcessor;
+  final ComposerImageUploadService? imageUploadService;
 
   const ReplyComposerSheet({
     super.key,
     required this.title,
     required this.submitLabel,
-    required this.initialDraft,
+    this.threadId,
+    this.quotePid,
     this.placeholder = '写下你的回复',
     this.contextLabel,
     this.contextPreview,
     this.allowVideoAttachments = false,
     this.closeOnSubmit = true,
-    this.onSubmit,
-    this.publishService,
-    this.videoUploadService,
     this.imagePickerService,
-    this.preSendDeltaPostProcessor,
+    this.imageUploadService,
   });
 
   @override
@@ -148,23 +151,24 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
   late final ThreadPublishService _publishService;
   late final AnimationController _fullscreenController;
   late final AnimationController _dismissOffsetController;
+  final GlobalKey<ScaffoldMessengerState> _localScaffoldMessengerKey =
+      GlobalKey<ScaffoldMessengerState>();
 
   ReplyDraft get _draft => ReplyDraft.fromComposerContent(_composer.content);
 
   @override
   void initState() {
     super.initState();
-    _publishService = widget.publishService ?? const StubThreadPublishService();
+    _publishService = _buildDefaultPublishService();
     _composer = RichTextComposerController(
-      initialContent: widget.initialDraft.composerContent,
-      videoUploadService: widget.videoUploadService,
       imagePickerService: widget.imagePickerService,
+      imageUploadService:
+          widget.imageUploadService ?? _buildDefaultImageUploadService(),
       imageAttachmentLabelPrefix: '回复图片',
       videoAttachmentLabel: '回复视频草稿',
       videoUploadStartedMessage: '正在模拟为回复附件上传视频。',
       videoUploadReadyMessage: '回复视频草稿已就绪，后续接线时可直接沿用。',
       videoUploadFailedMessage: '回复视频草稿上传失败。',
-      preSendDeltaPostProcessor: widget.preSendDeltaPostProcessor,
     )..addListener(_handleComposerChanged);
     _fullscreenController = AnimationController(
       vsync: this,
@@ -225,6 +229,16 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
     _composer.removeAttachment(attachmentId);
   }
 
+  void _showComposerSnackBar(String message) {
+    final messenger = _localScaffoldMessengerKey.currentState;
+    if (messenger == null) {
+      showFloatingSnackBar(context, message);
+      return;
+    }
+
+    showFloatingSnackBarWithMessenger(context, messenger, message);
+  }
+
   Future<void> _submit() async {
     if (_isSubmitting || !_composer.hasPublishableContent) {
       _composer.setStatusMessage('回复草稿还没有可发送内容。');
@@ -236,36 +250,51 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
     });
     _composer.clearStatusMessage();
 
-    final draftForSubmit = ReplyDraft.fromComposerContent(
-      _composer.buildSubmitExportedContent(),
-    );
-
     try {
-      String? successMessage;
-      if (widget.onSubmit != null) {
-        await widget.onSubmit!(draftForSubmit);
-      } else {
-        final receipt = await _publishService.publishReply(draftForSubmit);
-        successMessage = receipt.summary;
-      }
+      await _composer.prepareImageAttachmentsForSubmit();
+      final draftForSubmit =
+          ReplyDraft.fromComposerContent(
+            _composer.buildSubmitExportedContent(),
+          ).copyWith(
+            content: formatReplySubmitContent(_composer.buildSubmitContent()),
+          );
+      final submissionReceipt = await _publishService.publishReply(
+        draftForSubmit,
+      );
+      final successMessage = submissionReceipt.summary;
 
       if (!mounted) {
         return;
       }
       if (widget.closeOnSubmit) {
-        Navigator.of(context).pop(draftForSubmit);
+        Navigator.of(context).pop(
+          ReplyComposerSubmitResult(
+            draft: draftForSubmit,
+            receipt: submissionReceipt,
+          ),
+        );
       } else {
         _composer.replaceContent(
           draftForSubmit.composerContent,
           reloadDocument: false,
         );
-        _composer.setStatusMessage(successMessage ?? '回复草稿已保存。');
+        _composer.setStatusMessage(successMessage);
       }
+    } on ComposerImageUploadException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _showComposerSnackBar(error.message);
+    } on ReplyPublishException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _showComposerSnackBar(error.message);
     } catch (_) {
       if (!mounted) {
         return;
       }
-      _composer.setStatusMessage('回复草稿发送失败。');
+      _showComposerSnackBar('回复草稿发送失败。');
     } finally {
       if (mounted) {
         setState(() {
@@ -381,187 +410,199 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
         (widget.contextLabel?.trim().isNotEmpty ?? false) ||
         (widget.contextPreview?.trim().isNotEmpty ?? false);
 
-    return AnimatedPadding(
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
-      padding: EdgeInsets.only(bottom: keyboardInset),
-      child: SafeArea(
-        child: Align(
-          alignment: Alignment.bottomCenter,
-          child: FractionallySizedBox(
-            heightFactor: sheetHeightFactor,
-            child: Padding(
-              padding: EdgeInsets.all(sheetInset),
-              child: Transform.translate(
-                offset: Offset(0, _dismissOffsetController.value),
-                child: Material(
-                  key: const ValueKey('reply-composer-sheet-surface'),
-                  color: colorScheme.surface,
-                  borderRadius: BorderRadius.circular(sheetRadius),
-                  clipBehavior: Clip.antiAlias,
-                  child: Column(
-                    children: [
-                      MouseRegion(
-                        cursor: SystemMouseCursors.resizeUpDown,
-                        child: GestureDetector(
-                          key: const ValueKey(
-                            'reply-composer-drag-handle-zone',
-                          ),
-                          behavior: HitTestBehavior.opaque,
-                          onVerticalDragStart: _handleSheetResizeDragStart,
-                          onVerticalDragUpdate: _handleSheetResizeDragUpdate,
-                          onVerticalDragEnd: _handleSheetResizeDragEnd,
-                          child: SizedBox(
-                            height: handleZoneHeight,
-                            child: Center(
-                              child: Container(
-                                width: handleWidth,
-                                height: 5,
-                                decoration: BoxDecoration(
-                                  color: colorScheme.onSurfaceVariant
-                                      .withValues(alpha: handleOpacity),
-                                  borderRadius: BorderRadius.circular(999),
+    return ScaffoldMessenger(
+      key: _localScaffoldMessengerKey,
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        resizeToAvoidBottomInset: false,
+        body: AnimatedPadding(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          padding: EdgeInsets.only(bottom: keyboardInset),
+          child: SafeArea(
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: FractionallySizedBox(
+                heightFactor: sheetHeightFactor,
+                child: Padding(
+                  padding: EdgeInsets.all(sheetInset),
+                  child: Transform.translate(
+                    offset: Offset(0, _dismissOffsetController.value),
+                    child: Material(
+                      key: const ValueKey('reply-composer-sheet-surface'),
+                      color: colorScheme.surface,
+                      borderRadius: BorderRadius.circular(sheetRadius),
+                      clipBehavior: Clip.antiAlias,
+                      child: Column(
+                        children: [
+                          MouseRegion(
+                            cursor: SystemMouseCursors.resizeUpDown,
+                            child: GestureDetector(
+                              key: const ValueKey(
+                                'reply-composer-drag-handle-zone',
+                              ),
+                              behavior: HitTestBehavior.opaque,
+                              onVerticalDragStart: _handleSheetResizeDragStart,
+                              onVerticalDragUpdate:
+                                  _handleSheetResizeDragUpdate,
+                              onVerticalDragEnd: _handleSheetResizeDragEnd,
+                              child: SizedBox(
+                                height: handleZoneHeight,
+                                child: Center(
+                                  child: Container(
+                                    width: handleWidth,
+                                    height: 5,
+                                    decoration: BoxDecoration(
+                                      color: colorScheme.onSurfaceVariant
+                                          .withValues(alpha: handleOpacity),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 16, 16, 12),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    widget.title,
-                                    style: textTheme.titleLarge?.copyWith(
-                                      fontWeight: FontWeight.w800,
-                                    ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 16, 16, 12),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        widget.title,
+                                        style: textTheme.titleLarge?.copyWith(
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        widget.allowVideoAttachments
+                                            ? '支持富文本、折叠说明、图片和视频附件草稿。'
+                                            : '支持富文本、折叠说明和图片。',
+                                        style: textTheme.bodySmall?.copyWith(
+                                          color: colorScheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                  const SizedBox(height: 4),
+                                ),
+                                IconButton(
+                                  key: const ValueKey(
+                                    'reply-composer-fullscreen-toggle',
+                                  ),
+                                  tooltip: _isFullscreen ? '恢复默认大小' : '全屏显示',
+                                  onPressed: _toggleFullscreen,
+                                  icon: Icon(
+                                    _isFullscreen
+                                        ? Icons.fullscreen_exit_rounded
+                                        : Icons.fullscreen_rounded,
+                                  ),
+                                ),
+                                IconButton(
+                                  onPressed: () =>
+                                      Navigator.of(context).maybePop(),
+                                  icon: const Icon(Icons.close_rounded),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Expanded(
+                            child: ListView(
+                              key: const ValueKey(
+                                'reply-composer-content-scroll',
+                              ),
+                              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                              children: [
+                                if (hasContext)
+                                  _ComposerContextPreviewCard(
+                                    contextLabel: widget.contextLabel,
+                                    contextPreview: widget.contextPreview,
+                                  ),
+                                if (hasContext) const SizedBox(height: 12),
+                                QuillComposerToolbar(
+                                  controller: _composer.controller,
+                                  onInsertDivider: _composer.insertDividerEmbed,
+                                  onInsertDetails: _insertDetailsEmbed,
+                                  onInsertImagePlaceholder: _pickAndInsertImage,
+                                  onInsertVideoPlaceholder:
+                                      widget.allowVideoAttachments
+                                      ? _addVideoPlaceholder
+                                      : null,
+                                ),
+                                const SizedBox(height: 12),
+                                QuillComposerEditor(
+                                  controller: _composer.controller,
+                                  placeholder: widget.placeholder,
+                                  onDetailsEmbedChanged: _updateDetailsEmbed,
+                                  onDetailsEmbedPickBodyImage:
+                                      _pickImageForDetailsEmbed,
+                                  onImagePlaceholderChanged:
+                                      _updateImagePlaceholderEmbed,
+                                  onEmbedRemoved: _removeEmbed,
+                                ),
+                                const SizedBox(height: 12),
+                                ComposerAccessoryPanel(
+                                  title: '附件与状态',
+                                  description: '已选择的图片会在发送前自动上传，视频附件仍保持草稿占位状态。',
+                                  attachments: draft.attachments,
+                                  onRemoveAttachment: _removeAttachment,
+                                ),
+                                if (statusMessage != null) ...[
+                                  const SizedBox(height: 12),
                                   Text(
-                                    widget.allowVideoAttachments
-                                        ? '支持富文本、折叠说明、图片和视频附件草稿。'
-                                        : '支持富文本、折叠说明和图片。',
-                                    style: textTheme.bodySmall?.copyWith(
+                                    statusMessage,
+                                    style: textTheme.bodyMedium?.copyWith(
                                       color: colorScheme.onSurfaceVariant,
                                     ),
                                   ),
                                 ],
-                              ),
+                              ],
                             ),
-                            IconButton(
-                              key: const ValueKey(
-                                'reply-composer-fullscreen-toggle',
-                              ),
-                              tooltip: _isFullscreen ? '恢复默认大小' : '全屏显示',
-                              onPressed: _toggleFullscreen,
-                              icon: Icon(
-                                _isFullscreen
-                                    ? Icons.fullscreen_exit_rounded
-                                    : Icons.fullscreen_rounded,
-                              ),
-                            ),
-                            IconButton(
-                              onPressed: () => Navigator.of(context).maybePop(),
-                              icon: const Icon(Icons.close_rounded),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Expanded(
-                        child: ListView(
-                          key: const ValueKey('reply-composer-content-scroll'),
-                          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                          children: [
-                            if (hasContext)
-                              _ComposerContextPreviewCard(
-                                contextLabel: widget.contextLabel,
-                                contextPreview: widget.contextPreview,
-                              ),
-                            if (hasContext) const SizedBox(height: 12),
-                            QuillComposerToolbar(
-                              controller: _composer.controller,
-                              onInsertDivider: _composer.insertDividerEmbed,
-                              onInsertDetails: _insertDetailsEmbed,
-                              onInsertImagePlaceholder: _pickAndInsertImage,
-                              onInsertVideoPlaceholder:
-                                  widget.allowVideoAttachments
-                                  ? _addVideoPlaceholder
-                                  : null,
-                            ),
-                            const SizedBox(height: 12),
-                            QuillComposerEditor(
-                              controller: _composer.controller,
-                              placeholder: widget.placeholder,
-                              onDetailsEmbedChanged: _updateDetailsEmbed,
-                              onDetailsEmbedPickBodyImage:
-                                  _pickImageForDetailsEmbed,
-                              onImagePlaceholderChanged:
-                                  _updateImagePlaceholderEmbed,
-                              onEmbedRemoved: _removeEmbed,
-                            ),
-                            const SizedBox(height: 12),
-                            ComposerAccessoryPanel(
-                              title: '附件与状态',
-                              description: '已选择的图片和视频附件会显示在这里，后续可以直接接入真实上传链路。',
-                              attachments: draft.attachments,
-                              onRemoveAttachment: _removeAttachment,
-                            ),
-                            if (statusMessage != null) ...[
-                              const SizedBox(height: 12),
-                              Text(
-                                statusMessage,
-                                style: textTheme.bodyMedium?.copyWith(
-                                  color: colorScheme.onSurfaceVariant,
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    _composer.hasPublishableContent
+                                        ? '草稿可发送'
+                                        : '请先输入正文、插入折叠说明/图片，或在开启视频扩展后添加视频',
+                                    style: textTheme.bodySmall?.copyWith(
+                                      color: colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                _composer.hasPublishableContent
-                                    ? '草稿可发送'
-                                    : '请先输入正文、插入折叠说明/图片，或在开启视频扩展后添加视频',
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: colorScheme.onSurfaceVariant,
+                                TextButton(
+                                  onPressed: _isSubmitting
+                                      ? null
+                                      : () => Navigator.of(context).maybePop(),
+                                  child: const Text('取消'),
                                 ),
-                              ),
+                                const SizedBox(width: 8),
+                                FilledButton.icon(
+                                  onPressed: _isSubmitting ? null : _submit,
+                                  icon: _isSubmitting
+                                      ? SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: colorScheme.onPrimary,
+                                          ),
+                                        )
+                                      : const Icon(Icons.send_rounded),
+                                  label: Text(widget.submitLabel),
+                                ),
+                              ],
                             ),
-                            TextButton(
-                              onPressed: _isSubmitting
-                                  ? null
-                                  : () => Navigator.of(context).maybePop(),
-                              child: const Text('取消'),
-                            ),
-                            const SizedBox(width: 8),
-                            FilledButton.icon(
-                              onPressed: _isSubmitting ? null : _submit,
-                              icon: _isSubmitting
-                                  ? SizedBox(
-                                      width: 16,
-                                      height: 16,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: colorScheme.onPrimary,
-                                      ),
-                                    )
-                                  : const Icon(Icons.send_rounded),
-                              label: Text(widget.submitLabel),
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -569,6 +610,66 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
           ),
         ),
       ),
+    );
+  }
+
+  ComposerImageUploadService _buildDefaultImageUploadService() {
+    try {
+      return HupuComposerImageUploadService(
+        authSessionManager: context.read<AuthSessionManager>(),
+        replyThreadId: widget.threadId,
+      );
+    } catch (_) {
+      return const NoopComposerImageUploadService();
+    }
+  }
+
+  ThreadPublishService _buildDefaultPublishService() {
+    final threadId = widget.threadId?.trim();
+    if (threadId == null || threadId.isEmpty) {
+      return const _UnavailableReplyPublishService('当前回复缺少 tid，暂时无法发送。');
+    }
+
+    try {
+      final client = context.read<AppHttpClient>();
+      final authSessionManager = context.read<AuthSessionManager>();
+      return HupuReplyPublishService(
+        client: client,
+        authSessionManager: authSessionManager,
+        threadId: threadId,
+        quotePid: widget.quotePid,
+      );
+    } on ProviderNotFoundException {
+      return const _UnavailableReplyPublishService('回复发送服务未配置。');
+    }
+  }
+}
+
+class _UnavailableReplyPublishService implements ThreadPublishService {
+  final String message;
+
+  const _UnavailableReplyPublishService(this.message);
+
+  @override
+  Future<ComposerSubmissionReceipt> publishReply(ReplyDraft draft) {
+    return Future<ComposerSubmissionReceipt>.error(
+      ReplyPublishException(message),
+    );
+  }
+
+  @override
+  Future<ComposerSubmissionReceipt> publishRichTextThread(
+    RichTextThreadDraft draft,
+  ) {
+    return Future<ComposerSubmissionReceipt>.error(
+      UnsupportedError('Reply composer does not publish thread drafts.'),
+    );
+  }
+
+  @override
+  Future<ComposerSubmissionReceipt> publishVideoThread(VideoThreadDraft draft) {
+    return Future<ComposerSubmissionReceipt>.error(
+      UnsupportedError('Reply composer does not publish video threads.'),
     );
   }
 }

@@ -57,6 +57,16 @@ class JsonV3ExportService {
       return const <Map<String, dynamic>>[];
     }
 
+    final imageSource = _extractImageSource(node);
+    if (imageSource != null) {
+      return <Map<String, dynamic>>[
+        <String, dynamic>{
+          'type': 'image',
+          'attrs': <String, dynamic>{'src': imageSource},
+        },
+      ];
+    }
+
     final tagName = node.tagName.toLowerCase();
     switch (tagName) {
       case 'p':
@@ -459,6 +469,32 @@ class JsonV3ExportService {
 
   bool _sameMarks(Object? left, Object? right) {
     return jsonEncode(left) == jsonEncode(right);
+  }
+
+  String? _extractImageSource(ComposerNormalizedRichTextElementNode element) {
+    if (element.tagName == 'img') {
+      final src = element.attributes['src']?.trim();
+      return (src == null || src.isEmpty) ? null : src;
+    }
+
+    if (element.tagName != 'div' ||
+        element.attributes['data-hupu-node']?.trim() != 'image') {
+      return null;
+    }
+
+    for (final child in element.children) {
+      if (child is! ComposerNormalizedRichTextElementNode ||
+          child.tagName != 'img') {
+        continue;
+      }
+
+      final src = child.attributes['src']?.trim();
+      if (src != null && src.isNotEmpty) {
+        return src;
+      }
+    }
+
+    return null;
   }
 }
 

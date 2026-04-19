@@ -19,27 +19,15 @@ import 'package:bluefish/widgets/thread/thread_search_results_body.dart';
 import 'package:bluefish/widgets/thread/top_bar.dart';
 
 class ThreadListPage extends StatelessWidget {
-  final ThreadListViewModel? viewModel;
-
-  const ThreadListPage({super.key, this.viewModel});
+  const ThreadListPage({super.key});
 
   @override
   Widget build(BuildContext context) {
-    const child = _ThreadListPageScaffold();
-
-    final currentViewModel = viewModel;
-    if (currentViewModel != null) {
-      return ChangeNotifierProvider<ThreadListViewModel>.value(
-        value: currentViewModel,
-        child: child,
-      );
-    }
-
     return ChangeNotifierProvider<ThreadListViewModel>(
       create: (context) => ThreadListViewModel.defaultList(
         service: context.read<ThreadListService>(),
       ),
-      child: child,
+      child: const _ThreadListPageScaffold(),
     );
   }
 }

@@ -2,13 +2,20 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../../models/composer/composer_attachment.dart';
+import '../../models/composer/quill_embed_models.dart';
+
 enum ComposerDeltaPostProcessStage { preview, submit }
 
 @immutable
 class ComposerDeltaPostProcessContext {
   final ComposerDeltaPostProcessStage stage;
+  final List<ComposerAttachment> attachments;
 
-  const ComposerDeltaPostProcessContext({required this.stage});
+  const ComposerDeltaPostProcessContext({
+    required this.stage,
+    this.attachments = const <ComposerAttachment>[],
+  });
 }
 
 abstract class PreSendDeltaPostProcessor {
@@ -112,6 +119,121 @@ class RegexTextDeltaPostProcessor implements PreSendDeltaPostProcessor {
     }
 
     return processed;
+  }
+}
+
+class ImageSourceDeltaPostProcessor implements PreSendDeltaPostProcessor {
+  const ImageSourceDeltaPostProcessor();
+
+  @override
+  List<Map<String, dynamic>> process(
+    List<Map<String, dynamic>> deltaJson, {
+    ComposerDeltaPostProcessContext context =
+        const ComposerDeltaPostProcessContext(
+          stage: ComposerDeltaPostProcessStage.submit,
+        ),
+  }) {
+    final processed = _cloneDeltaJson(deltaJson);
+    if (context.stage != ComposerDeltaPostProcessStage.submit ||
+        processed.isEmpty) {
+      return processed;
+    }
+
+    final attachmentsById = <String, ComposerAttachment>{
+      for (final attachment in context.attachments)
+        if (attachment.id.trim().isNotEmpty) attachment.id: attachment,
+    };
+
+    return _processOperations(processed, attachmentsById: attachmentsById);
+  }
+
+  List<Map<String, dynamic>> _processOperations(
+    List<Map<String, dynamic>> deltaJson, {
+    required Map<String, ComposerAttachment> attachmentsById,
+  }) {
+    for (final operation in deltaJson) {
+      final insert = operation['insert'];
+      if (insert is! Map) {
+        continue;
+      }
+      final insertMap = Map<String, dynamic>.from(insert);
+
+      final imagePayload = insertMap[bluefishImagePlaceholderEmbedType];
+      if (imagePayload != null) {
+        try {
+          final imageData = BluefishImagePlaceholderEmbedData.fromJsonString(
+            imagePayload.toString(),
+          );
+          final resolvedSourceUrl = _resolveImageSourceUrl(
+            imageData,
+            attachmentsById: attachmentsById,
+          );
+          if (resolvedSourceUrl != imageData.sourceUrl) {
+            operation['insert'] = <String, dynamic>{
+              ...insertMap,
+              bluefishImagePlaceholderEmbedType: imageData
+                  .copyWith(sourceUrl: resolvedSourceUrl)
+                  .toJsonString(),
+            };
+          }
+        } catch (_) {
+          // Preserve malformed image embeds as-is.
+        }
+      }
+
+      final detailsPayload = insertMap[bluefishDetailsEmbedType];
+      if (detailsPayload == null) {
+        continue;
+      }
+
+      try {
+        final detailsData = BluefishDetailsEmbedData.fromJsonString(
+          detailsPayload.toString(),
+        );
+        final processedBodyDeltaJson = _processOperations(
+          _cloneDeltaJson(detailsData.bodyDeltaJson),
+          attachmentsById: attachmentsById,
+        );
+        operation['insert'] = <String, dynamic>{
+          ...insertMap,
+          bluefishDetailsEmbedType: detailsData
+              .copyWith(bodyDeltaJson: processedBodyDeltaJson)
+              .toJsonString(),
+        };
+      } catch (_) {
+        // Preserve malformed details embeds as-is.
+      }
+    }
+
+    return deltaJson;
+  }
+
+  String? _resolveImageSourceUrl(
+    BluefishImagePlaceholderEmbedData imageData, {
+    required Map<String, ComposerAttachment> attachmentsById,
+  }) {
+    final attachment = attachmentsById[imageData.attachmentId];
+    final remoteUrl = attachment?.remoteUrl?.trim();
+    if (remoteUrl != null && remoteUrl.isNotEmpty) {
+      return remoteUrl;
+    }
+
+    final currentSourceUrl = imageData.sourceUrl?.trim();
+    if (currentSourceUrl != null && currentSourceUrl.isNotEmpty) {
+      return currentSourceUrl;
+    }
+
+    final thumbnailUrl = attachment?.thumbnailUrl?.trim();
+    if (thumbnailUrl != null && thumbnailUrl.isNotEmpty) {
+      return thumbnailUrl;
+    }
+
+    final localPath = attachment?.localPath?.trim();
+    if (localPath != null && localPath.isNotEmpty) {
+      return localPath;
+    }
+
+    return imageData.sourceUrl;
   }
 }
 
