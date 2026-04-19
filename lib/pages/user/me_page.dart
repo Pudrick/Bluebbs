@@ -4,6 +4,7 @@ import 'package:bluefish/auth/current_user_identity_controller.dart';
 import 'package:bluefish/router/app_routes.dart';
 import 'package:bluefish/services/thread/thread_gift_service.dart';
 import 'package:bluefish/viewModels/current_user_profile_view_model.dart';
+import 'package:bluefish/viewModels/unread_message_badge_view_model.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -23,6 +24,16 @@ class MePage extends StatelessWidget {
         final supportingText = isLoggedIn ? null : '当前未检测到登录会话，点击后前往登录页';
         final currentUserEuid = currentUserIdentity.currentUserEuid;
         final currentUserPuid = currentUserIdentity.currentUserPuid;
+        final followUnreadCount =
+            Provider.of<UnreadMessageBadgeViewModel?>(
+              context,
+            )?.counts.followCount ??
+            0;
+        final followerStatusLabel = !isLoggedIn
+            ? '先登录'
+            : followUnreadCount > 0
+            ? '${_compactBadgeCount(followUnreadCount)} 新'
+            : null;
 
         final VoidCallback? onHeaderTap = switch (isLoggedIn) {
           false => () => context.pushLogin(),
@@ -97,6 +108,20 @@ class MePage extends StatelessWidget {
                           title: '互动与记录',
                           child: _FeatureGrid(
                             items: [
+                              _MeFeatureItemData(
+                                key: 'followers',
+                                title: '关注',
+                                icon: Icons.person_add_alt_1_rounded,
+                                statusLabel: followerStatusLabel,
+                                tone: _MeFeatureTone.primary,
+                                onTap: () {
+                                  if (!isLoggedIn) {
+                                    context.pushLogin();
+                                    return;
+                                  }
+                                  context.pushFollowers();
+                                },
+                              ),
                               _MeFeatureItemData(
                                 key: 'favorites',
                                 title: '收藏',
@@ -1156,4 +1181,11 @@ class _FeatureAccentColors {
     required this.foreground,
     required this.background,
   });
+}
+
+String _compactBadgeCount(int count) {
+  if (count > 99) {
+    return '99+';
+  }
+  return '$count';
 }

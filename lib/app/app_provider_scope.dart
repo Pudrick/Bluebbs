@@ -8,6 +8,8 @@ import 'package:bluefish/auth/current_user_identity_resolver.dart';
 import 'package:bluefish/data/local/app_database.dart';
 import 'package:bluefish/network/http_client.dart';
 import 'package:bluefish/services/media/media_save_service.dart';
+import 'package:bluefish/services/message/message_follower_list_service.dart';
+import 'package:bluefish/services/message/unread_message_schema_service.dart';
 import 'package:bluefish/services/mention/mention_light_service.dart';
 import 'package:bluefish/services/mention/mention_reply_service.dart';
 import 'package:bluefish/services/private_message/private_message_detail_service.dart';
@@ -31,6 +33,7 @@ import 'package:bluefish/services/vote/vote_service.dart';
 import 'package:bluefish/userdata/thread_recommend_status_store.dart';
 import 'package:bluefish/viewModels/app_settings_view_model.dart';
 import 'package:bluefish/viewModels/current_user_profile_view_model.dart';
+import 'package:bluefish/viewModels/unread_message_badge_view_model.dart';
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
@@ -111,6 +114,12 @@ class AppProviderScope extends StatelessWidget {
         ),
         Provider<VoteService>.value(value: appServices.voteService),
         Provider<MediaSaveService>.value(value: appServices.mediaSaveService),
+        Provider<MessageFollowerListService>.value(
+          value: appServices.messageFollowerListService,
+        ),
+        Provider<UnreadMessageSchemaService>.value(
+          value: appServices.unreadMessageSchemaService,
+        ),
         Provider<ThreadRecommendStatusStore>.value(
           value: threadRecommendStatusStore,
         ),
@@ -153,6 +162,31 @@ class AppProviderScope extends StatelessWidget {
                   resolver: resolver,
                 );
                 return resolvedController;
+              },
+        ),
+        ChangeNotifierProxyProvider3<
+          UnreadMessageSchemaService,
+          CurrentUserIdentityController,
+          AppSettingsViewModel,
+          UnreadMessageBadgeViewModel
+        >(
+          create: (_) => UnreadMessageBadgeViewModel(),
+          update:
+              (
+                _,
+                unreadMessageSchemaService,
+                currentUserIdentityController,
+                settingsViewModel,
+                viewModel,
+              ) {
+                final resolvedViewModel =
+                    viewModel ?? UnreadMessageBadgeViewModel();
+                resolvedViewModel.update(
+                  service: unreadMessageSchemaService,
+                  identityController: currentUserIdentityController,
+                  settingsViewModel: settingsViewModel,
+                );
+                return resolvedViewModel;
               },
         ),
       ],

@@ -80,6 +80,15 @@ extension AppNavigationExtensions on BuildContext {
     return router.push<T>(AppRoutes.favoritesLocation());
   }
 
+  Future<T?> pushFollowers<T>() {
+    final router = maybeGoRouter;
+    if (router == null) {
+      return Future<T?>.value(null);
+    }
+
+    return router.push<T>(AppRoutes.followersLocation());
+  }
+
   Future<T?> pushAdvancedSettings<T>() {
     final router = maybeGoRouter;
     if (router == null) {

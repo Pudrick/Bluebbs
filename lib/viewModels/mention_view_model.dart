@@ -8,8 +8,10 @@ abstract class MentionViewModel<T> extends ChangeNotifier {
 
   String? pageStr;
   bool hasNextPage = false;
+  int _successfulRequestCount = 0;
   bool _isLoading = false;
   bool get isLoading => _isLoading;
+  int get successfulRequestCount => _successfulRequestCount;
 
   List<T> _newList = [];
   List<T> get newList => _newList;
@@ -28,6 +30,7 @@ abstract class MentionViewModel<T> extends ChangeNotifier {
       _oldList = oldItems;
       this.pageStr = pageStr;
       this.hasNextPage = hasNextPage;
+      _successfulRequestCount += 1;
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -48,6 +51,7 @@ abstract class MentionViewModel<T> extends ChangeNotifier {
           _newList.addAll(newItems);
         }
         _oldList.addAll(oldItems);
+        _successfulRequestCount += 1;
       } finally {
         _isLoading = false;
         notifyListeners();

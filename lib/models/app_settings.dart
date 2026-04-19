@@ -54,6 +54,13 @@ class AppSettings {
   static const bool defaultGenerateJumpLogs = true;
   static const bool defaultCollapseLightedRepliesEnabled = false;
   static const bool defaultAutoProbeThreadRecommendStatus = false;
+  static const int minUnreadMessageBadgeRefreshIntervalSeconds = 0;
+  static const int maxUnreadMessageBadgeRefreshIntervalSeconds = 86400;
+  static const int defaultUnreadMessageBadgeRefreshIntervalSeconds = 60;
+  static const bool defaultShowLightUnreadBadge = true;
+  static const bool defaultShowFollowUnreadBadge = true;
+  static const bool defaultShowReplyUnreadBadge = true;
+  static const bool defaultShowPrivateMessageUnreadBadge = true;
   static const int defaultSeedColorValue = 0xFF0B6E4F;
   static const double _imageWidthFactorStep = 0.05;
   static const Object _unset = Object();
@@ -71,6 +78,12 @@ class AppSettings {
     generateJumpLogs: defaultGenerateJumpLogs,
     defaultCollapseLightedReplies: defaultCollapseLightedRepliesEnabled,
     autoProbeThreadRecommendStatus: defaultAutoProbeThreadRecommendStatus,
+    unreadMessageBadgeRefreshIntervalSeconds:
+        defaultUnreadMessageBadgeRefreshIntervalSeconds,
+    showLightUnreadBadge: defaultShowLightUnreadBadge,
+    showFollowUnreadBadge: defaultShowFollowUnreadBadge,
+    showReplyUnreadBadge: defaultShowReplyUnreadBadge,
+    showPrivateMessageUnreadBadge: defaultShowPrivateMessageUnreadBadge,
     imageSaveDirectoryPath: null,
     videoSaveDirectoryPath: null,
     apiVersionOverride: null,
@@ -89,6 +102,11 @@ class AppSettings {
   final bool generateJumpLogs;
   final bool defaultCollapseLightedReplies;
   final bool autoProbeThreadRecommendStatus;
+  final int unreadMessageBadgeRefreshIntervalSeconds;
+  final bool showLightUnreadBadge;
+  final bool showFollowUnreadBadge;
+  final bool showReplyUnreadBadge;
+  final bool showPrivateMessageUnreadBadge;
   final String? imageSaveDirectoryPath;
   final String? videoSaveDirectoryPath;
   final String? apiVersionOverride;
@@ -107,6 +125,11 @@ class AppSettings {
     required this.generateJumpLogs,
     required this.defaultCollapseLightedReplies,
     required this.autoProbeThreadRecommendStatus,
+    required this.unreadMessageBadgeRefreshIntervalSeconds,
+    required this.showLightUnreadBadge,
+    required this.showFollowUnreadBadge,
+    required this.showReplyUnreadBadge,
+    required this.showPrivateMessageUnreadBadge,
     required this.imageSaveDirectoryPath,
     required this.videoSaveDirectoryPath,
     required this.apiVersionOverride,
@@ -128,6 +151,13 @@ class AppSettings {
         AppSettings.defaultCollapseLightedRepliesEnabled,
     bool autoProbeThreadRecommendStatus =
         AppSettings.defaultAutoProbeThreadRecommendStatus,
+    int unreadMessageBadgeRefreshIntervalSeconds =
+        AppSettings.defaultUnreadMessageBadgeRefreshIntervalSeconds,
+    bool showLightUnreadBadge = AppSettings.defaultShowLightUnreadBadge,
+    bool showFollowUnreadBadge = AppSettings.defaultShowFollowUnreadBadge,
+    bool showReplyUnreadBadge = AppSettings.defaultShowReplyUnreadBadge,
+    bool showPrivateMessageUnreadBadge =
+        AppSettings.defaultShowPrivateMessageUnreadBadge,
     String? imageSaveDirectoryPath,
     String? videoSaveDirectoryPath,
     String? apiVersionOverride,
@@ -161,6 +191,14 @@ class AppSettings {
       generateJumpLogs: generateJumpLogs,
       defaultCollapseLightedReplies: defaultCollapseLightedReplies,
       autoProbeThreadRecommendStatus: autoProbeThreadRecommendStatus,
+      unreadMessageBadgeRefreshIntervalSeconds:
+          _normalizeUnreadMessageBadgeRefreshIntervalSeconds(
+            unreadMessageBadgeRefreshIntervalSeconds,
+          ),
+      showLightUnreadBadge: showLightUnreadBadge,
+      showFollowUnreadBadge: showFollowUnreadBadge,
+      showReplyUnreadBadge: showReplyUnreadBadge,
+      showPrivateMessageUnreadBadge: showPrivateMessageUnreadBadge,
       imageSaveDirectoryPath: _normalizeDirectoryPath(imageSaveDirectoryPath),
       videoSaveDirectoryPath: _normalizeDirectoryPath(videoSaveDirectoryPath),
       apiVersionOverride: _normalizeApiVersionOverride(apiVersionOverride),
@@ -185,6 +223,11 @@ class AppSettings {
     bool? generateJumpLogs,
     bool? defaultCollapseLightedReplies,
     bool? autoProbeThreadRecommendStatus,
+    int? unreadMessageBadgeRefreshIntervalSeconds,
+    bool? showLightUnreadBadge,
+    bool? showFollowUnreadBadge,
+    bool? showReplyUnreadBadge,
+    bool? showPrivateMessageUnreadBadge,
     Object? imageSaveDirectoryPath = _unset,
     Object? videoSaveDirectoryPath = _unset,
     Object? apiVersionOverride = _unset,
@@ -210,6 +253,15 @@ class AppSettings {
           defaultCollapseLightedReplies ?? this.defaultCollapseLightedReplies,
       autoProbeThreadRecommendStatus:
           autoProbeThreadRecommendStatus ?? this.autoProbeThreadRecommendStatus,
+      unreadMessageBadgeRefreshIntervalSeconds:
+          unreadMessageBadgeRefreshIntervalSeconds ??
+          this.unreadMessageBadgeRefreshIntervalSeconds,
+      showLightUnreadBadge: showLightUnreadBadge ?? this.showLightUnreadBadge,
+      showFollowUnreadBadge:
+          showFollowUnreadBadge ?? this.showFollowUnreadBadge,
+      showReplyUnreadBadge: showReplyUnreadBadge ?? this.showReplyUnreadBadge,
+      showPrivateMessageUnreadBadge:
+          showPrivateMessageUnreadBadge ?? this.showPrivateMessageUnreadBadge,
       imageSaveDirectoryPath: identical(imageSaveDirectoryPath, _unset)
           ? this.imageSaveDirectoryPath
           : imageSaveDirectoryPath as String?,
@@ -265,6 +317,15 @@ class AppSettings {
         .toInt();
   }
 
+  static int _normalizeUnreadMessageBadgeRefreshIntervalSeconds(int value) {
+    return value
+        .clamp(
+          minUnreadMessageBadgeRefreshIntervalSeconds,
+          maxUnreadMessageBadgeRefreshIntervalSeconds,
+        )
+        .toInt();
+  }
+
   static double _normalizeImageWidthFactor({
     required double value,
     required double min,
@@ -315,13 +376,19 @@ class AppSettings {
         other.defaultCollapseLightedReplies == defaultCollapseLightedReplies &&
         other.autoProbeThreadRecommendStatus ==
             autoProbeThreadRecommendStatus &&
+        other.unreadMessageBadgeRefreshIntervalSeconds ==
+            unreadMessageBadgeRefreshIntervalSeconds &&
+        other.showLightUnreadBadge == showLightUnreadBadge &&
+        other.showFollowUnreadBadge == showFollowUnreadBadge &&
+        other.showReplyUnreadBadge == showReplyUnreadBadge &&
+        other.showPrivateMessageUnreadBadge == showPrivateMessageUnreadBadge &&
         other.imageSaveDirectoryPath == imageSaveDirectoryPath &&
         other.videoSaveDirectoryPath == videoSaveDirectoryPath &&
         other.apiVersionOverride == apiVersionOverride;
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     themePreference,
     seedColorValue,
     contentFontScale,
@@ -335,8 +402,13 @@ class AppSettings {
     generateJumpLogs,
     defaultCollapseLightedReplies,
     autoProbeThreadRecommendStatus,
+    unreadMessageBadgeRefreshIntervalSeconds,
+    showLightUnreadBadge,
+    showFollowUnreadBadge,
+    showReplyUnreadBadge,
+    showPrivateMessageUnreadBadge,
     imageSaveDirectoryPath,
     videoSaveDirectoryPath,
     apiVersionOverride,
-  );
+  ]);
 }

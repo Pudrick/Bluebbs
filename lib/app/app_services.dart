@@ -1,6 +1,8 @@
 import 'package:bluefish/data/local/app_database.dart';
 import 'package:bluefish/network/http_client.dart';
 import 'package:bluefish/services/media/media_save_service.dart';
+import 'package:bluefish/services/message/message_follower_list_service.dart';
+import 'package:bluefish/services/message/unread_message_schema_service.dart';
 import 'package:bluefish/services/mention/mention_light_service.dart';
 import 'package:bluefish/services/mention/mention_reply_service.dart';
 import 'package:bluefish/services/private_message/private_message_detail_service.dart';
@@ -46,6 +48,8 @@ class AppServices {
   final MentionLightService mentionLightService;
   final VoteService voteService;
   final MediaSaveService mediaSaveService;
+  final MessageFollowerListService messageFollowerListService;
+  final UnreadMessageSchemaService unreadMessageSchemaService;
 
   const AppServices._({
     required this.appDatabase,
@@ -70,6 +74,8 @@ class AppServices {
     required this.mentionLightService,
     required this.voteService,
     required this.mediaSaveService,
+    required this.messageFollowerListService,
+    required this.unreadMessageSchemaService,
   });
 
   static Future<AppServices> bootstrap({
@@ -126,6 +132,12 @@ class AppServices {
       mentionLightService: MentionLightService(client: httpClient),
       voteService: VoteService(client: httpClient),
       mediaSaveService: MediaSaveService(client: httpClient),
+      messageFollowerListService: MessageFollowerListService(
+        client: httpClient,
+      ),
+      unreadMessageSchemaService: UnreadMessageSchemaService(
+        client: httpClient,
+      ),
     );
   }
 }

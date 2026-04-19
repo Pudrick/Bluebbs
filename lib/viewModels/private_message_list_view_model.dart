@@ -26,6 +26,9 @@ class PrivateMessageListViewModel extends ChangeNotifier {
   String? _errorMessage;
   String? get errorMessage => _errorMessage;
 
+  int _successfulRequestCount = 0;
+  int get successfulRequestCount => _successfulRequestCount;
+
   bool _isLastPage = false;
   bool get isLastPage => _isLastPage;
   bool get hasNextPage => !_isLastPage;
@@ -91,6 +94,7 @@ class PrivateMessageListViewModel extends ChangeNotifier {
       _isLastPage =
           result.pageInfo.isEnd || result.messagePeeks.length < pageSize;
       _errorMessage = null;
+      _successfulRequestCount += 1;
     } catch (error, stackTrace) {
       _errorMessage = reset ? '消息列表加载失败，请稍后重试。' : '加载更多失败，请稍后重试。';
       debugPrint('Failed to fetch private message list: $error');

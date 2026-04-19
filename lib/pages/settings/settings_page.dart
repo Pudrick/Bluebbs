@@ -20,6 +20,14 @@ class SettingsPage extends StatelessWidget {
     0xFF7A1F3D,
     0xFF5A3E9E,
   ];
+  static const List<_MessageBadgeRefreshOption> _messageBadgeRefreshOptions =
+      <_MessageBadgeRefreshOption>[
+        _MessageBadgeRefreshOption(seconds: 0, label: '关闭'),
+        _MessageBadgeRefreshOption(seconds: 30, label: '30 秒'),
+        _MessageBadgeRefreshOption(seconds: 60, label: '1 分钟'),
+        _MessageBadgeRefreshOption(seconds: 300, label: '5 分钟'),
+        _MessageBadgeRefreshOption(seconds: 900, label: '15 分钟'),
+      ];
 
   Future<void> _confirmAndOpenAdvancedSettings(BuildContext context) async {
     final shouldContinue = await showDialog<bool>(
@@ -133,6 +141,26 @@ class SettingsPage extends StatelessWidget {
       return '默认下载目录';
     }
     return path;
+  }
+
+  String _messageBadgeRefreshSummary(int refreshIntervalSeconds) {
+    _MessageBadgeRefreshOption? matchedOption;
+    for (final option in _messageBadgeRefreshOptions) {
+      if (option.seconds == refreshIntervalSeconds) {
+        matchedOption = option;
+        break;
+      }
+    }
+    if (matchedOption != null) {
+      return matchedOption.label;
+    }
+    if (refreshIntervalSeconds <= 0) {
+      return '关闭';
+    }
+    if (refreshIntervalSeconds < 60) {
+      return '$refreshIntervalSeconds 秒';
+    }
+    return '${(refreshIntervalSeconds / 60).toStringAsFixed(0)} 分钟';
   }
 
   @override
@@ -257,6 +285,103 @@ class SettingsPage extends StatelessWidget {
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              _SettingsSection(
+                title: '消息提醒',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '控制主菜单“消息”入口上的多类型未读 badge。',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      '刷新间隔',
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final option in _messageBadgeRefreshOptions)
+                          ChoiceChip(
+                            key: ValueKey<String>(
+                              'settings-message-refresh-${option.seconds}',
+                            ),
+                            label: Text(option.label),
+                            selected:
+                                settings
+                                    .unreadMessageBadgeRefreshIntervalSeconds ==
+                                option.seconds,
+                            onSelected: (_) {
+                              settingsViewModel
+                                  .updateUnreadMessageBadgeRefreshIntervalSeconds(
+                                    option.seconds,
+                                  );
+                            },
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '当前：${_messageBadgeRefreshSummary(settings.unreadMessageBadgeRefreshIntervalSeconds)}',
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      '显示哪些提醒',
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    _SettingsSwitchTile(
+                      key: const ValueKey('settings-message-badge-light'),
+                      leading: const Icon(Icons.thumb_up_alt_outlined),
+                      title: const Text('点亮/推荐'),
+                      subtitle: const Text('橙色 badge。'),
+                      value: settings.showLightUnreadBadge,
+                      onChanged: settingsViewModel.updateShowLightUnreadBadge,
+                    ),
+                    const Divider(height: 1),
+                    _SettingsSwitchTile(
+                      key: const ValueKey('settings-message-badge-follow'),
+                      leading: const Icon(Icons.person_add_alt_1_outlined),
+                      title: const Text('新增关注'),
+                      subtitle: const Text('蓝色 badge，当前仅显示提醒。'),
+                      value: settings.showFollowUnreadBadge,
+                      onChanged: settingsViewModel.updateShowFollowUnreadBadge,
+                    ),
+                    const Divider(height: 1),
+                    _SettingsSwitchTile(
+                      key: const ValueKey('settings-message-badge-reply'),
+                      leading: const Icon(Icons.reply_rounded),
+                      title: const Text('新回复'),
+                      subtitle: const Text('红色 badge。'),
+                      value: settings.showReplyUnreadBadge,
+                      onChanged: settingsViewModel.updateShowReplyUnreadBadge,
+                    ),
+                    const Divider(height: 1),
+                    _SettingsSwitchTile(
+                      key: const ValueKey('settings-message-badge-private'),
+                      leading: const Icon(Icons.mark_chat_unread_outlined),
+                      title: const Text('私信未读'),
+                      subtitle: const Text('灰色 badge'),
+                      value: settings.showPrivateMessageUnreadBadge,
+                      onChanged:
+                          settingsViewModel.updateShowPrivateMessageUnreadBadge,
                     ),
                   ],
                 ),
@@ -574,6 +699,7 @@ class _SettingsSwitchTile extends StatelessWidget {
   final ValueChanged<bool> onChanged;
 
   const _SettingsSwitchTile({
+    super.key,
     this.leading,
     required this.title,
     this.subtitle,
@@ -602,6 +728,16 @@ class _SettingsSwitchTile extends StatelessWidget {
       ),
     );
   }
+}
+
+class _MessageBadgeRefreshOption {
+  final int seconds;
+  final String label;
+
+  const _MessageBadgeRefreshOption({
+    required this.seconds,
+    required this.label,
+  });
 }
 
 class _ThemeColorChip extends StatelessWidget {

@@ -30,6 +30,7 @@ class AppRouteNames {
   static const String messages = 'messages';
   static const String me = 'me';
   static const String favorites = 'favorites';
+  static const String followers = 'followers';
   static const String settings = 'settings';
   static const String advancedSettings = 'advancedSettings';
   static const String threadDetail = 'threadDetail';
@@ -51,6 +52,8 @@ class AppRoutes {
   static const String mePath = '/me';
   static const String favoritesPathSegment = 'favorites';
   static const String favoritesPath = '$mePath/$favoritesPathSegment';
+  static const String followersPathSegment = 'followers';
+  static const String followersPath = '$mePath/$followersPathSegment';
   static const String settingsPathSegment = 'settings';
   static const String settingsPath = '$mePath/$settingsPathSegment';
   static const String advancedSettingsPathSegment = 'advanced';
@@ -207,6 +210,10 @@ class AppRoutes {
 
   static String favoritesLocation() {
     return favoritesPath;
+  }
+
+  static String followersLocation() {
+    return followersPath;
   }
 
   static String advancedSettingsLocation() {

@@ -26,6 +26,16 @@ class AppSettingsStore {
       'settings.default_collapse_lighted_replies';
   static const String _autoProbeThreadRecommendStatusKey =
       'settings.auto_probe_thread_recommend_status';
+  static const String _unreadMessageBadgeRefreshIntervalSecondsKey =
+      'settings.unread_message_badge_refresh_interval_seconds';
+  static const String _showLightUnreadBadgeKey =
+      'settings.show_light_unread_badge';
+  static const String _showFollowUnreadBadgeKey =
+      'settings.show_follow_unread_badge';
+  static const String _showReplyUnreadBadgeKey =
+      'settings.show_reply_unread_badge';
+  static const String _showPrivateMessageUnreadBadgeKey =
+      'settings.show_private_message_unread_badge';
   static const String _imageSaveDirectoryPathKey =
       'settings.image_save_directory_path';
   static const String _videoSaveDirectoryPathKey =
@@ -84,6 +94,21 @@ class AppSettingsStore {
       autoProbeThreadRecommendStatus:
           prefs.getBool(_autoProbeThreadRecommendStatusKey) ??
           AppSettings.defaults.autoProbeThreadRecommendStatus,
+      unreadMessageBadgeRefreshIntervalSeconds:
+          prefs.getInt(_unreadMessageBadgeRefreshIntervalSecondsKey) ??
+          AppSettings.defaults.unreadMessageBadgeRefreshIntervalSeconds,
+      showLightUnreadBadge:
+          prefs.getBool(_showLightUnreadBadgeKey) ??
+          AppSettings.defaults.showLightUnreadBadge,
+      showFollowUnreadBadge:
+          prefs.getBool(_showFollowUnreadBadgeKey) ??
+          AppSettings.defaults.showFollowUnreadBadge,
+      showReplyUnreadBadge:
+          prefs.getBool(_showReplyUnreadBadgeKey) ??
+          AppSettings.defaults.showReplyUnreadBadge,
+      showPrivateMessageUnreadBadge:
+          prefs.getBool(_showPrivateMessageUnreadBadgeKey) ??
+          AppSettings.defaults.showPrivateMessageUnreadBadge,
       imageSaveDirectoryPath: prefs.getString(_imageSaveDirectoryPathKey),
       videoSaveDirectoryPath: prefs.getString(_videoSaveDirectoryPathKey),
       apiVersionOverride: prefs.getString(_apiVersionOverrideKey),
@@ -132,6 +157,26 @@ class AppSettingsStore {
       _autoProbeThreadRecommendStatusKey,
       settings.autoProbeThreadRecommendStatus,
     );
+    await prefs.setInt(
+      _unreadMessageBadgeRefreshIntervalSecondsKey,
+      settings.unreadMessageBadgeRefreshIntervalSeconds,
+    );
+    await prefs.setBool(
+      _showLightUnreadBadgeKey,
+      settings.showLightUnreadBadge,
+    );
+    await prefs.setBool(
+      _showFollowUnreadBadgeKey,
+      settings.showFollowUnreadBadge,
+    );
+    await prefs.setBool(
+      _showReplyUnreadBadgeKey,
+      settings.showReplyUnreadBadge,
+    );
+    await prefs.setBool(
+      _showPrivateMessageUnreadBadgeKey,
+      settings.showPrivateMessageUnreadBadge,
+    );
     if (settings.imageSaveDirectoryPath == null) {
       await prefs.remove(_imageSaveDirectoryPathKey);
     } else {
@@ -176,6 +221,11 @@ class AppSettingsStore {
     await prefs.remove(_generateJumpLogsKey);
     await prefs.remove(_defaultCollapseLightedRepliesKey);
     await prefs.remove(_autoProbeThreadRecommendStatusKey);
+    await prefs.remove(_unreadMessageBadgeRefreshIntervalSecondsKey);
+    await prefs.remove(_showLightUnreadBadgeKey);
+    await prefs.remove(_showFollowUnreadBadgeKey);
+    await prefs.remove(_showReplyUnreadBadgeKey);
+    await prefs.remove(_showPrivateMessageUnreadBadgeKey);
     await prefs.remove(_imageSaveDirectoryPathKey);
     await prefs.remove(_videoSaveDirectoryPathKey);
     await prefs.remove(_apiVersionOverrideKey);

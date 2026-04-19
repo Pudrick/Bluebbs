@@ -12,6 +12,7 @@ import 'package:bluefish/services/private_message/private_message_list_service.d
 import 'package:bluefish/viewModels/mention_light_view_model.dart';
 import 'package:bluefish/viewModels/mention_reply_view_model.dart';
 import 'package:bluefish/viewModels/private_message_list_view_model.dart';
+import 'package:bluefish/viewModels/unread_message_badge_view_model.dart';
 import 'package:bluefish/widgets/mention/mention_light_widget.dart';
 import 'package:bluefish/widgets/mention/mention_reply_widget.dart';
 import 'package:bluefish/widgets/private_message/private_message_list_widget.dart';
@@ -33,6 +34,7 @@ class _MessagesPageState extends State<MessagesPage>
   late final MentionLightViewModel _lightViewModel;
   late final PrivateMessageListViewModel _privateMessageViewModel;
   late final TabController _tabController;
+  late final UnreadMessageBadgeViewModel? _unreadMessageBadgeViewModel;
 
   late MentionTab _currentTab;
 
@@ -41,6 +43,9 @@ class _MessagesPageState extends State<MessagesPage>
   bool _didInitPrivateMessage = false;
   String? _lastSyncedLocation;
   final ReplyJumpController _replyJumpController = ReplyJumpController();
+  int _lastReplySyncRequestCount = 0;
+  int _lastLightSyncRequestCount = 0;
+  int _lastPrivateSyncRequestCount = 0;
 
   int get _replyUnreadCount => _replyViewModel.newList.length;
   int get _lightUnreadCount => _lightViewModel.newList.length;
@@ -51,6 +56,10 @@ class _MessagesPageState extends State<MessagesPage>
   @override
   void initState() {
     super.initState();
+    _unreadMessageBadgeViewModel = Provider.of<UnreadMessageBadgeViewModel?>(
+      context,
+      listen: false,
+    );
     _replyViewModel = MentionReplyViewModel(
       context.read<MentionReplyService>(),
     );
@@ -66,6 +75,9 @@ class _MessagesPageState extends State<MessagesPage>
       vsync: this,
       initialIndex: widget.initialTab.index,
     );
+    _replyViewModel.addListener(_handleReplyUnreadCountChanged);
+    _lightViewModel.addListener(_handleLightUnreadCountChanged);
+    _privateMessageViewModel.addListener(_handlePrivateUnreadCountChanged);
     _ensureTabInitialized(_currentTab);
     for (final tab in MentionTab.values) {
       if (tab != _currentTab) {
@@ -85,12 +97,51 @@ class _MessagesPageState extends State<MessagesPage>
 
   @override
   void dispose() {
+    _replyViewModel.removeListener(_handleReplyUnreadCountChanged);
+    _lightViewModel.removeListener(_handleLightUnreadCountChanged);
+    _privateMessageViewModel.removeListener(_handlePrivateUnreadCountChanged);
     _replyJumpController.dispose();
     _tabController.dispose();
     _replyViewModel.dispose();
     _lightViewModel.dispose();
     _privateMessageViewModel.dispose();
     super.dispose();
+  }
+
+  void _handleReplyUnreadCountChanged() {
+    final requestCount = _replyViewModel.successfulRequestCount;
+    if (requestCount == _lastReplySyncRequestCount) {
+      return;
+    }
+
+    _lastReplySyncRequestCount = requestCount;
+    _unreadMessageBadgeViewModel?.syncCountsFromMessagesPage(
+      replyCount: _replyUnreadCount,
+    );
+  }
+
+  void _handleLightUnreadCountChanged() {
+    final requestCount = _lightViewModel.successfulRequestCount;
+    if (requestCount == _lastLightSyncRequestCount) {
+      return;
+    }
+
+    _lastLightSyncRequestCount = requestCount;
+    _unreadMessageBadgeViewModel?.syncCountsFromMessagesPage(
+      lightCount: _lightUnreadCount,
+    );
+  }
+
+  void _handlePrivateUnreadCountChanged() {
+    final requestCount = _privateMessageViewModel.successfulRequestCount;
+    if (requestCount == _lastPrivateSyncRequestCount) {
+      return;
+    }
+
+    _lastPrivateSyncRequestCount = requestCount;
+    _unreadMessageBadgeViewModel?.syncCountsFromMessagesPage(
+      privateMessageCount: _privateUnreadCount,
+    );
   }
 
   void _setCurrentTab(MentionTab tab, {bool animate = false}) {

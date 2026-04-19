@@ -156,6 +156,45 @@ class AppSettingsViewModel extends ChangeNotifier {
     );
   }
 
+  Future<void> updateUnreadMessageBadgeRefreshIntervalSeconds(
+    int unreadMessageBadgeRefreshIntervalSeconds,
+  ) {
+    return _applyAndPersist(
+      _settings.copyWith(
+        unreadMessageBadgeRefreshIntervalSeconds:
+            unreadMessageBadgeRefreshIntervalSeconds,
+      ),
+    );
+  }
+
+  Future<void> updateShowLightUnreadBadge(bool showLightUnreadBadge) {
+    return _applyAndPersist(
+      _settings.copyWith(showLightUnreadBadge: showLightUnreadBadge),
+    );
+  }
+
+  Future<void> updateShowFollowUnreadBadge(bool showFollowUnreadBadge) {
+    return _applyAndPersist(
+      _settings.copyWith(showFollowUnreadBadge: showFollowUnreadBadge),
+    );
+  }
+
+  Future<void> updateShowReplyUnreadBadge(bool showReplyUnreadBadge) {
+    return _applyAndPersist(
+      _settings.copyWith(showReplyUnreadBadge: showReplyUnreadBadge),
+    );
+  }
+
+  Future<void> updateShowPrivateMessageUnreadBadge(
+    bool showPrivateMessageUnreadBadge,
+  ) {
+    return _applyAndPersist(
+      _settings.copyWith(
+        showPrivateMessageUnreadBadge: showPrivateMessageUnreadBadge,
+      ),
+    );
+  }
+
   Future<void> updateImageSaveDirectoryPath(String? imageSaveDirectoryPath) {
     return _applyAndPersist(
       _settings.copyWith(imageSaveDirectoryPath: imageSaveDirectoryPath),

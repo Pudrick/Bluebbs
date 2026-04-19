@@ -1,5 +1,6 @@
 import 'package:bluefish/pages/settings/advanced_settings_page.dart';
 import 'package:bluefish/pages/user/me_page.dart';
+import 'package:bluefish/pages/user/follower_list_page.dart';
 import 'package:bluefish/pages/user/user_favorites_page.dart';
 import 'package:bluefish/pages/message/messages_page.dart';
 import 'package:bluefish/pages/composer/create_thread_page.dart';
@@ -84,6 +85,11 @@ GoRouter buildAppRouter() {
                 name: AppRouteNames.me,
                 builder: (context, state) => const MePage(),
                 routes: [
+                  GoRoute(
+                    path: AppRoutes.followersPathSegment,
+                    name: AppRouteNames.followers,
+                    builder: (context, state) => const FollowerListPage(),
+                  ),
                   GoRoute(
                     path: AppRoutes.favoritesPathSegment,
                     name: AppRouteNames.favorites,
