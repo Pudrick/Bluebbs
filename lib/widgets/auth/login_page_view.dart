@@ -65,6 +65,8 @@ class LoginPageView extends StatefulWidget {
 class _LoginPageViewState extends State<LoginPageView> {
   final WebLoginCookieStore _cookieStore = WebLoginCookieStore();
   final WebLoginSessionValidator _validator = WebLoginSessionValidator();
+  final BbsCommunityCookieBootstrapService _communityCookieBootstrapService =
+      BbsCommunityCookieBootstrapService();
 
   InAppWebViewController? _webViewController;
   double _loadingProgress = 0;
@@ -157,7 +159,12 @@ class _LoginPageViewState extends State<LoginPageView> {
         return;
       }
 
-      await authSessionManager.saveLoginCookieEntries(cookieJar.cookies);
+      final enrichedCookieJar = await _communityCookieBootstrapService.enrich(
+        cookieJar,
+      );
+      await authSessionManager.saveLoginCookieEntries(
+        enrichedCookieJar.cookies,
+      );
       if (!mounted) {
         return;
       }

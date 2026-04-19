@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' as io;
 
 import 'package:bluefish/auth/auth_cookie_jar.dart';
 import 'package:bluefish/network/api_config.dart';
@@ -6,6 +7,25 @@ import 'package:bluefish/services/private_message/private_message_service_helper
 import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:http/http.dart' as http;
+
+final Uri _bbsCommunityBootstrapUri = Uri.parse('https://bbs.hupu.com/');
+
+String _buildCookieHeaderForUri(AuthCookieJar cookieJar, Uri uri) {
+  final comparisonInstant = DateTime.now();
+  final allCookieHeader = cookieJar.buildAllCookiesHeader(
+    now: comparisonInstant,
+  );
+  var cookieHeader = cookieJar.buildCookieHeaderForUri(
+    uri,
+    now: comparisonInstant,
+  );
+
+  if (cookieHeader.trim().isEmpty && allCookieHeader.trim().isNotEmpty) {
+    cookieHeader = allCookieHeader;
+  }
+
+  return cookieHeader;
+}
 
 class WebLoginCookieStore {
   static const Duration _captureThrottleWindow = Duration(milliseconds: 800);
@@ -165,18 +185,7 @@ class WebLoginSessionValidator {
     : _client = client ?? http.Client();
 
   Future<bool> validate(AuthCookieJar cookieJar) async {
-    final comparisonInstant = DateTime.now();
-    final allCookieHeader = cookieJar.buildAllCookiesHeader(
-      now: comparisonInstant,
-    );
-    var cookieHeader = cookieJar.buildCookieHeaderForUri(
-      _validationUrl,
-      now: comparisonInstant,
-    );
-
-    if (cookieHeader.trim().isEmpty && allCookieHeader.trim().isNotEmpty) {
-      cookieHeader = allCookieHeader;
-    }
+    final cookieHeader = _buildCookieHeaderForUri(cookieJar, _validationUrl);
     if (cookieHeader.trim().isEmpty) {
       return false;
     }
@@ -208,5 +217,132 @@ class WebLoginSessionValidator {
 
   void dispose() {
     _client.close();
+  }
+}
+
+typedef CommunityCookieBootstrapFetcher =
+    Future<List<io.Cookie>> Function({
+      required Uri uri,
+      required Map<String, String> headers,
+    });
+
+class BbsCommunityCookieBootstrapService {
+  final CommunityCookieBootstrapFetcher _fetchCookies;
+
+  BbsCommunityCookieBootstrapService({
+    CommunityCookieBootstrapFetcher? fetchCookies,
+  }) : _fetchCookies = fetchCookies ?? _defaultFetchCookies;
+
+  Future<AuthCookieJar> enrich(AuthCookieJar cookieJar) async {
+    final cookieHeader = _buildCookieHeaderForUri(
+      cookieJar,
+      _bbsCommunityBootstrapUri,
+    );
+    if (cookieHeader.trim().isEmpty) {
+      return cookieJar;
+    }
+
+    try {
+      final responseCookies = await _fetchCookies(
+        uri: _bbsCommunityBootstrapUri,
+        headers: <String, String>{
+          'accept':
+              'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'cookie': cookieHeader,
+          'user-agent': ApiConfig.userAgent,
+        },
+      );
+      if (responseCookies.isEmpty) {
+        return cookieJar;
+      }
+
+      final mappedCookies = _mapBootstrapCookies(
+        responseCookies,
+        sourceUri: _bbsCommunityBootstrapUri,
+      );
+      if (mappedCookies.isEmpty) {
+        return cookieJar;
+      }
+
+      return AuthCookieJar.fromCookies(<AuthCookieEntry>[
+        ...cookieJar.cookies,
+        ...mappedCookies,
+      ]);
+    } catch (_) {
+      return cookieJar;
+    }
+  }
+
+  List<AuthCookieEntry> _mapBootstrapCookies(
+    List<io.Cookie> cookies, {
+    required Uri sourceUri,
+  }) {
+    final capturedAt = DateTime.now();
+    return cookies
+        .map(
+          (cookie) => AuthCookieEntry(
+            name: cookie.name,
+            value: cookie.value.trim(),
+            domain: _normalizeBootstrapCookieDomain(cookie, sourceUri),
+            path: _normalizeBootstrapCookiePath(cookie.path),
+            isSecure: cookie.secure,
+            isHttpOnly: cookie.httpOnly,
+            expiresDateMs: _resolveBootstrapCookieExpiresDateMs(
+              cookie,
+              capturedAt,
+            ),
+          ),
+        )
+        .where((cookie) => cookie.name.isNotEmpty)
+        .toList(growable: false);
+  }
+
+  String _normalizeBootstrapCookieDomain(io.Cookie cookie, Uri sourceUri) {
+    final rawDomain = cookie.domain?.trim() ?? '';
+    if (rawDomain.isEmpty) {
+      return sourceUri.host;
+    }
+    return rawDomain;
+  }
+
+  String _normalizeBootstrapCookiePath(String? rawPath) {
+    final normalizedPath = rawPath?.trim() ?? '';
+    if (normalizedPath.isEmpty) {
+      return '/';
+    }
+    return normalizedPath.startsWith('/') ? normalizedPath : '/$normalizedPath';
+  }
+
+  int? _resolveBootstrapCookieExpiresDateMs(
+    io.Cookie cookie,
+    DateTime capturedAt,
+  ) {
+    final expires = cookie.expires;
+    if (expires != null) {
+      return expires.millisecondsSinceEpoch;
+    }
+
+    final maxAge = cookie.maxAge;
+    if (maxAge == null || maxAge < 0) {
+      return null;
+    }
+
+    return capturedAt.add(Duration(seconds: maxAge)).millisecondsSinceEpoch;
+  }
+
+  static Future<List<io.Cookie>> _defaultFetchCookies({
+    required Uri uri,
+    required Map<String, String> headers,
+  }) async {
+    final client = io.HttpClient();
+    try {
+      final request = await client.getUrl(uri);
+      headers.forEach(request.headers.set);
+      final response = await request.close();
+      await response.drain<void>();
+      return response.cookies;
+    } finally {
+      client.close(force: true);
+    }
   }
 }
