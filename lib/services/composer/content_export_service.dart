@@ -40,6 +40,11 @@ class ContentExportService {
       return _exportImage(imageSource);
     }
 
+    final videoData = _extractVideoData(node);
+    if (videoData != null) {
+      return _exportVideo(videoData.$1, poster: videoData.$2);
+    }
+
     switch (node.tagName) {
       case 'p':
         return _exportParagraph(node);
@@ -212,6 +217,17 @@ class ContentExportService {
   String _exportImage(String sourceUrl) {
     final escapedSourceUrl = _escapeHtmlAttributeValue(sourceUrl);
     return '<div class="slate-image" style="margin:0 auto"><img data-origin="$escapedSourceUrl" src="$escapedSourceUrl" /></div>';
+  }
+
+  String _exportVideo(String sourceUrl, {String? poster}) {
+    final escapedSourceUrl = _escapeHtmlAttributeValue(sourceUrl);
+    final escapedPoster = poster == null || poster.isEmpty
+        ? null
+        : _escapeHtmlAttributeValue(poster);
+    final coverAttribute = escapedPoster == null
+        ? ''
+        : ' data-cover="$escapedPoster"';
+    return '<div class="slate-video" style="margin:0 auto"><video data-origin="$escapedSourceUrl"$coverAttribute src="$escapedSourceUrl"></video></div>';
   }
 
   String _exportInlineNodes(Iterable<ComposerNormalizedRichTextNode> nodes) {
@@ -469,6 +485,35 @@ class ContentExportService {
       if (src != null && src.isNotEmpty) {
         return src;
       }
+    }
+
+    return null;
+  }
+
+  (String, String?)? _extractVideoData(
+    ComposerNormalizedRichTextElementNode element,
+  ) {
+    if (element.tagName == 'video') {
+      final src = element.attributes['src']?.trim();
+      if (src == null || src.isEmpty) {
+        return null;
+      }
+      final poster = element.attributes['poster']?.trim();
+      return (src, poster == null || poster.isEmpty ? null : poster);
+    }
+
+    if (element.tagName != 'div' ||
+        element.attributes['data-hupu-node']?.trim() != 'video') {
+      return null;
+    }
+
+    for (final child in element.children) {
+      if (child is! ComposerNormalizedRichTextElementNode ||
+          child.tagName != 'video') {
+        continue;
+      }
+
+      return _extractVideoData(child);
     }
 
     return null;

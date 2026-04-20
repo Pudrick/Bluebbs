@@ -12,6 +12,7 @@ class ComposerAttachment {
   final String label;
   final String? localPath;
   final String? remoteUrl;
+  final String? signedRemoteUrl;
   final String? thumbnailUrl;
   final Duration? duration;
   final int? bytes;
@@ -25,6 +26,7 @@ class ComposerAttachment {
     required this.label,
     this.localPath,
     this.remoteUrl,
+    this.signedRemoteUrl,
     this.thumbnailUrl,
     this.duration,
     this.bytes,
@@ -39,6 +41,7 @@ class ComposerAttachment {
     String? label,
     String? localPath,
     String? remoteUrl,
+    String? signedRemoteUrl,
     String? thumbnailUrl,
     Duration? duration,
     int? bytes,
@@ -52,6 +55,7 @@ class ComposerAttachment {
       label: label ?? this.label,
       localPath: localPath ?? this.localPath,
       remoteUrl: remoteUrl ?? this.remoteUrl,
+      signedRemoteUrl: signedRemoteUrl ?? this.signedRemoteUrl,
       thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
       duration: duration ?? this.duration,
       bytes: bytes ?? this.bytes,

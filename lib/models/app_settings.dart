@@ -58,6 +58,14 @@ class AppSettings {
   static const int minUnreadMessageBadgeRefreshIntervalSeconds = 0;
   static const int maxUnreadMessageBadgeRefreshIntervalSeconds = 86400;
   static const int defaultUnreadMessageBadgeRefreshIntervalSeconds = 60;
+  static const List<int> videoUploadConfigRefreshIntervalHoursOptions = <int>[
+    6,
+    12,
+    24,
+    72,
+    168,
+  ];
+  static const int defaultVideoUploadConfigRefreshIntervalHours = 24;
   static const bool defaultShowLightUnreadBadge = true;
   static const bool defaultShowFollowUnreadBadge = true;
   static const bool defaultShowReplyUnreadBadge = true;
@@ -83,6 +91,8 @@ class AppSettings {
         defaultAutoJumpToLastPageAfterReplySuccess,
     unreadMessageBadgeRefreshIntervalSeconds:
         defaultUnreadMessageBadgeRefreshIntervalSeconds,
+    videoUploadConfigRefreshIntervalHours:
+        defaultVideoUploadConfigRefreshIntervalHours,
     showLightUnreadBadge: defaultShowLightUnreadBadge,
     showFollowUnreadBadge: defaultShowFollowUnreadBadge,
     showReplyUnreadBadge: defaultShowReplyUnreadBadge,
@@ -107,6 +117,7 @@ class AppSettings {
   final bool autoProbeThreadRecommendStatus;
   final bool autoJumpToLastPageAfterReplySuccess;
   final int unreadMessageBadgeRefreshIntervalSeconds;
+  final int videoUploadConfigRefreshIntervalHours;
   final bool showLightUnreadBadge;
   final bool showFollowUnreadBadge;
   final bool showReplyUnreadBadge;
@@ -131,6 +142,7 @@ class AppSettings {
     required this.autoProbeThreadRecommendStatus,
     required this.autoJumpToLastPageAfterReplySuccess,
     required this.unreadMessageBadgeRefreshIntervalSeconds,
+    required this.videoUploadConfigRefreshIntervalHours,
     required this.showLightUnreadBadge,
     required this.showFollowUnreadBadge,
     required this.showReplyUnreadBadge,
@@ -160,6 +172,8 @@ class AppSettings {
         AppSettings.defaultAutoJumpToLastPageAfterReplySuccess,
     int unreadMessageBadgeRefreshIntervalSeconds =
         AppSettings.defaultUnreadMessageBadgeRefreshIntervalSeconds,
+    int videoUploadConfigRefreshIntervalHours =
+        AppSettings.defaultVideoUploadConfigRefreshIntervalHours,
     bool showLightUnreadBadge = AppSettings.defaultShowLightUnreadBadge,
     bool showFollowUnreadBadge = AppSettings.defaultShowFollowUnreadBadge,
     bool showReplyUnreadBadge = AppSettings.defaultShowReplyUnreadBadge,
@@ -203,6 +217,10 @@ class AppSettings {
           _normalizeUnreadMessageBadgeRefreshIntervalSeconds(
             unreadMessageBadgeRefreshIntervalSeconds,
           ),
+      videoUploadConfigRefreshIntervalHours:
+          _normalizeVideoUploadConfigRefreshIntervalHours(
+            videoUploadConfigRefreshIntervalHours,
+          ),
       showLightUnreadBadge: showLightUnreadBadge,
       showFollowUnreadBadge: showFollowUnreadBadge,
       showReplyUnreadBadge: showReplyUnreadBadge,
@@ -233,6 +251,7 @@ class AppSettings {
     bool? autoProbeThreadRecommendStatus,
     bool? autoJumpToLastPageAfterReplySuccess,
     int? unreadMessageBadgeRefreshIntervalSeconds,
+    int? videoUploadConfigRefreshIntervalHours,
     bool? showLightUnreadBadge,
     bool? showFollowUnreadBadge,
     bool? showReplyUnreadBadge,
@@ -268,6 +287,9 @@ class AppSettings {
       unreadMessageBadgeRefreshIntervalSeconds:
           unreadMessageBadgeRefreshIntervalSeconds ??
           this.unreadMessageBadgeRefreshIntervalSeconds,
+      videoUploadConfigRefreshIntervalHours:
+          videoUploadConfigRefreshIntervalHours ??
+          this.videoUploadConfigRefreshIntervalHours,
       showLightUnreadBadge: showLightUnreadBadge ?? this.showLightUnreadBadge,
       showFollowUnreadBadge:
           showFollowUnreadBadge ?? this.showFollowUnreadBadge,
@@ -338,6 +360,23 @@ class AppSettings {
         .toInt();
   }
 
+  static int _normalizeVideoUploadConfigRefreshIntervalHours(int value) {
+    const options = videoUploadConfigRefreshIntervalHoursOptions;
+    final normalizedValue = value.clamp(options.first, options.last).toInt();
+    var bestMatch = options.first;
+    var bestDistance = (bestMatch - normalizedValue).abs();
+
+    for (final candidate in options.skip(1)) {
+      final distance = (candidate - normalizedValue).abs();
+      if (distance < bestDistance) {
+        bestMatch = candidate;
+        bestDistance = distance;
+      }
+    }
+
+    return bestMatch;
+  }
+
   static double _normalizeImageWidthFactor({
     required double value,
     required double min,
@@ -392,6 +431,8 @@ class AppSettings {
             autoJumpToLastPageAfterReplySuccess &&
         other.unreadMessageBadgeRefreshIntervalSeconds ==
             unreadMessageBadgeRefreshIntervalSeconds &&
+        other.videoUploadConfigRefreshIntervalHours ==
+            videoUploadConfigRefreshIntervalHours &&
         other.showLightUnreadBadge == showLightUnreadBadge &&
         other.showFollowUnreadBadge == showFollowUnreadBadge &&
         other.showReplyUnreadBadge == showReplyUnreadBadge &&
@@ -418,6 +459,7 @@ class AppSettings {
     autoProbeThreadRecommendStatus,
     autoJumpToLastPageAfterReplySuccess,
     unreadMessageBadgeRefreshIntervalSeconds,
+    videoUploadConfigRefreshIntervalHours,
     showLightUnreadBadge,
     showFollowUnreadBadge,
     showReplyUnreadBadge,

@@ -7,6 +7,7 @@ import 'package:bluefish/auth/current_user_identity_controller.dart';
 import 'package:bluefish/auth/current_user_identity_resolver.dart';
 import 'package:bluefish/data/local/app_database.dart';
 import 'package:bluefish/network/http_client.dart';
+import 'package:bluefish/services/composer/video_upload_config_service.dart';
 import 'package:bluefish/services/media/media_save_service.dart';
 import 'package:bluefish/services/message/message_follower_list_service.dart';
 import 'package:bluefish/services/message/unread_message_schema_service.dart';
@@ -119,6 +120,9 @@ class AppProviderScope extends StatelessWidget {
         ),
         Provider<UnreadMessageSchemaService>.value(
           value: appServices.unreadMessageSchemaService,
+        ),
+        Provider<VideoUploadConfigService>.value(
+          value: appServices.videoUploadConfigService,
         ),
         Provider<ThreadRecommendStatusStore>.value(
           value: threadRecommendStatusStore,

@@ -30,6 +30,8 @@ class AppSettingsStore {
       'settings.auto_jump_to_last_page_after_reply_success';
   static const String _unreadMessageBadgeRefreshIntervalSecondsKey =
       'settings.unread_message_badge_refresh_interval_seconds';
+  static const String _videoUploadConfigRefreshIntervalHoursKey =
+      'settings.video_upload_config_refresh_interval_hours';
   static const String _showLightUnreadBadgeKey =
       'settings.show_light_unread_badge';
   static const String _showFollowUnreadBadgeKey =
@@ -102,6 +104,9 @@ class AppSettingsStore {
       unreadMessageBadgeRefreshIntervalSeconds:
           prefs.getInt(_unreadMessageBadgeRefreshIntervalSecondsKey) ??
           AppSettings.defaults.unreadMessageBadgeRefreshIntervalSeconds,
+      videoUploadConfigRefreshIntervalHours:
+          prefs.getInt(_videoUploadConfigRefreshIntervalHoursKey) ??
+          AppSettings.defaults.videoUploadConfigRefreshIntervalHours,
       showLightUnreadBadge:
           prefs.getBool(_showLightUnreadBadgeKey) ??
           AppSettings.defaults.showLightUnreadBadge,
@@ -170,6 +175,10 @@ class AppSettingsStore {
       _unreadMessageBadgeRefreshIntervalSecondsKey,
       settings.unreadMessageBadgeRefreshIntervalSeconds,
     );
+    await prefs.setInt(
+      _videoUploadConfigRefreshIntervalHoursKey,
+      settings.videoUploadConfigRefreshIntervalHours,
+    );
     await prefs.setBool(
       _showLightUnreadBadgeKey,
       settings.showLightUnreadBadge,
@@ -232,6 +241,7 @@ class AppSettingsStore {
     await prefs.remove(_autoProbeThreadRecommendStatusKey);
     await prefs.remove(_autoJumpToLastPageAfterReplySuccessKey);
     await prefs.remove(_unreadMessageBadgeRefreshIntervalSecondsKey);
+    await prefs.remove(_videoUploadConfigRefreshIntervalHoursKey);
     await prefs.remove(_showLightUnreadBadgeKey);
     await prefs.remove(_showFollowUnreadBadgeKey);
     await prefs.remove(_showReplyUnreadBadgeKey);

@@ -87,7 +87,10 @@ class _AttachmentTile extends StatelessWidget {
         attachment.localPath?.trim().isNotEmpty == true
             ? attachment.localPath!.trim()
             : null,
-      ComposerAttachmentType.video => null,
+      ComposerAttachmentType.video =>
+        attachment.localPath?.trim().isNotEmpty == true
+            ? attachment.localPath!.trim()
+            : null,
     };
 
     return Container(

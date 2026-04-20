@@ -123,14 +123,17 @@ class HupuComposerImageUploadService implements ComposerImageUploadService {
   final BbsCommunityCookieBootstrapService _communityCookieBootstrapService;
   final ComposerImageUploadRequestExecutor _requestExecutor;
   final String? _replyThreadId;
+  final String? _createThreadTopicId;
 
   HupuComposerImageUploadService({
     required AuthSessionManager authSessionManager,
     String? replyThreadId,
+    String? createThreadTopicId,
     BbsCommunityCookieBootstrapService? communityCookieBootstrapService,
     ComposerImageUploadRequestExecutor? requestExecutor,
   }) : _authSessionManager = authSessionManager,
        _replyThreadId = replyThreadId?.trim(),
+       _createThreadTopicId = createThreadTopicId?.trim(),
        _communityCookieBootstrapService =
            communityCookieBootstrapService ??
            BbsCommunityCookieBootstrapService(),
@@ -175,7 +178,7 @@ class HupuComposerImageUploadService implements ComposerImageUploadService {
         'accept': '*/*',
         'cookie': requestContext.cookieHeader,
         'origin': 'https://bbs.hupu.com',
-        'referer': _buildReplyUploadReferer(),
+        'referer': _buildUploadReferer(),
         'user-agent': ApiConfig.userAgent,
         'x-csrf-token': requestContext.csrfToken,
       },
@@ -348,10 +351,15 @@ class HupuComposerImageUploadService implements ComposerImageUploadService {
     );
   }
 
-  String _buildReplyUploadReferer() {
+  String _buildUploadReferer() {
     final threadId = _replyThreadId;
     if (threadId == null || threadId.isEmpty) {
-      return 'https://bbs.hupu.com/';
+      final topicId = _createThreadTopicId;
+      if (topicId == null || topicId.isEmpty) {
+        return 'https://bbs.hupu.com/';
+      }
+
+      return 'https://bbs.hupu.com/newpost/$topicId';
     }
 
     return 'https://bbs.hupu.com/reply/$mainTopicID/$threadId?quoteId=';

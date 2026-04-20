@@ -3,58 +3,69 @@ import 'package:flutter_quill/flutter_quill.dart' as quill;
 
 import '../models/composer/composer_attachment.dart';
 import '../models/composer/quill_embed_models.dart';
-import '../models/composer/rich_text_composer_content.dart';
 import '../models/composer/thread_draft.dart';
 import '../services/composer/composer_image_picker_service.dart';
+import '../services/composer/composer_image_upload_service.dart';
 import '../services/composer/html_export_service.dart';
 import '../services/composer/pre_send_delta_post_processor.dart';
 import '../services/composer/thread_publish_service.dart';
 import '../services/composer/thread_video_upload_service.dart';
+import '../services/vote/vote_create_service.dart';
 import 'rich_text_composer_controller.dart';
 
 class ThreadComposeViewModel extends ChangeNotifier {
   final ThreadPublishService _publishService;
-  final ThreadVideoUploadService _videoUploadService;
+  final VoteCreateService _voteCreateService;
+  final ComposerImagePickerService _imagePickerService;
 
   late final RichTextComposerController _richTextComposer;
 
-  ThreadComposeMode _mode = ThreadComposeMode.richText;
   String _title = '';
-  ComposerAttachment? _videoAttachment;
   bool _isSubmitting = false;
-  String? _videoStatusMessage;
+  String? _statusMessage;
+  ThreadVoteDraft? _voteDraft;
+  int? _createdVoteId;
+  ThreadPublishOptions _preferredPublishOptions = const ThreadPublishOptions();
 
   ThreadComposeViewModel({
     ThreadPublishService? publishService,
+    VoteCreateService? voteCreateService,
     ThreadVideoUploadService? videoUploadService,
     ComposerImagePickerService? imagePickerService,
+    ComposerImageUploadService? imageUploadService,
     HtmlExportService? htmlExportService,
     PreSendDeltaPostProcessor? preSendDeltaPostProcessor,
   }) : _publishService = publishService ?? const StubThreadPublishService(),
-       _videoUploadService =
-           videoUploadService ?? const StubThreadVideoUploadService() {
-    _richTextComposer = RichTextComposerController(
-      videoUploadService: _videoUploadService,
-      imagePickerService: imagePickerService,
-      htmlExportService: htmlExportService,
-      preSendDeltaPostProcessor: preSendDeltaPostProcessor,
-    )..addListener(_handleRichTextComposerChanged);
+       _voteCreateService = voteCreateService ?? const NoopVoteCreateService(),
+       _imagePickerService =
+           imagePickerService ?? DeviceComposerImagePickerService(),
+       _richTextComposer = RichTextComposerController(
+         videoUploadService:
+             videoUploadService ?? const StubThreadVideoUploadService(),
+         imagePickerService:
+             imagePickerService ?? DeviceComposerImagePickerService(),
+         imageUploadService: imageUploadService,
+         htmlExportService: htmlExportService,
+         preSendDeltaPostProcessor: preSendDeltaPostProcessor,
+       ) {
+    _richTextComposer.addListener(_handleRichTextComposerChanged);
   }
 
-  ThreadComposeMode get mode => _mode;
   RichTextThreadDraft get richTextDraft =>
       RichTextThreadDraft.fromComposerContent(
         title: _title,
         content: _richTextComposer.content,
+        voteDraft: _voteDraft,
+        createdVoteId: _createdVoteId,
       );
-  VideoThreadDraft get videoDraft =>
-      VideoThreadDraft(title: _title, video: _videoAttachment);
   bool get isSubmitting => _isSubmitting;
-  String? get statusMessage => switch (_mode) {
-    ThreadComposeMode.richText => _richTextComposer.statusMessage,
-    ThreadComposeMode.videoOnly => _videoStatusMessage,
-  };
+  String? get statusMessage =>
+      _richTextComposer.statusMessage ?? _statusMessage;
   quill.QuillController get richTextController => _richTextComposer.controller;
+  ThreadPublishOptions get preferredPublishOptions => _preferredPublishOptions;
+  ThreadVoteDraft? get voteDraft => _voteDraft;
+  int? get createdVoteId => _createdVoteId;
+  bool get hasVoteDraft => _voteDraft != null;
 
   bool get canPublish {
     if (_isSubmitting) {
@@ -65,15 +76,151 @@ class ThreadComposeViewModel extends ChangeNotifier {
       return false;
     }
 
-    return switch (_mode) {
-      ThreadComposeMode.richText => _richTextComposer.hasPublishableContent,
-      ThreadComposeMode.videoOnly => _videoAttachment?.isReady ?? false,
-    };
+    if (!_richTextComposer.hasPublishableContent) {
+      return false;
+    }
+
+    final currentVoteDraft = _voteDraft;
+    if (currentVoteDraft != null && !currentVoteDraft.isReadyForSubmit) {
+      return false;
+    }
+
+    return true;
   }
 
   String get currentTitle => _title;
 
   String get richTextPreviewHtml => _richTextComposer.previewHtml;
+
+  void enableDualImageVote() {
+    if (_voteDraft?.type == ThreadVoteType.dualImage) {
+      return;
+    }
+
+    _updateVoteDraft(ThreadVoteDraft.dualImage());
+    _setStatusMessage('已启用双图投票。');
+  }
+
+  void removeVoteDraft() {
+    if (_voteDraft == null && _createdVoteId == null) {
+      return;
+    }
+
+    _voteDraft = null;
+    _createdVoteId = null;
+    _setStatusMessage('已移除投票。');
+    notifyListeners();
+  }
+
+  void updateVoteTitle(String value) {
+    final currentVoteDraft = _voteDraft;
+    if (currentVoteDraft == null || currentVoteDraft.title == value) {
+      return;
+    }
+
+    _updateVoteDraft(currentVoteDraft.copyWith(title: value));
+  }
+
+  void updateVoteDeadlineEnabled(bool enabled) {
+    final currentVoteDraft = _voteDraft;
+    if (currentVoteDraft == null) {
+      return;
+    }
+
+    if (enabled) {
+      _updateVoteDraft(
+        currentVoteDraft.copyWith(
+          deadlineDays: currentVoteDraft.deadlineDays ?? 1,
+        ),
+      );
+      return;
+    }
+
+    _updateVoteDraft(currentVoteDraft.copyWith(clearDeadlineDays: true));
+  }
+
+  void updateVoteDeadlineDays(int days) {
+    final currentVoteDraft = _voteDraft;
+    if (currentVoteDraft == null || currentVoteDraft.deadlineDays == days) {
+      return;
+    }
+
+    _updateVoteDraft(currentVoteDraft.copyWith(deadlineDays: days));
+  }
+
+  void updateVoteOptionText(int index, String value) {
+    final currentVoteDraft = _voteDraft;
+    if (currentVoteDraft == null ||
+        index < 0 ||
+        index >= currentVoteDraft.options.length ||
+        currentVoteDraft.options[index].content == value) {
+      return;
+    }
+
+    _updateVoteDraft(
+      currentVoteDraft.copyOption(
+        index,
+        currentVoteDraft.options[index].copyWith(content: value),
+      ),
+    );
+  }
+
+  Future<void> pickVoteOptionImage(int index) async {
+    final currentVoteDraft = _voteDraft;
+    if (currentVoteDraft == null ||
+        index < 0 ||
+        index >= currentVoteDraft.options.length) {
+      return;
+    }
+
+    try {
+      final pickedImage = await _imagePickerService.pickImage();
+      if (pickedImage == null) {
+        _setStatusMessage('已取消选择投票图片。');
+        return;
+      }
+
+      final attachment = ComposerAttachment(
+        id: _createVoteImageAttachmentId(index),
+        type: ComposerAttachmentType.image,
+        uploadState: ComposerUploadState.pending,
+        label: pickedImage.name.trim().isEmpty
+            ? '投票图片 ${index + 1}'
+            : pickedImage.name.trim(),
+        localPath: pickedImage.path,
+        thumbnailUrl: pickedImage.path,
+        bytes: pickedImage.bytes,
+      );
+
+      _updateVoteDraft(
+        currentVoteDraft.copyOption(
+          index,
+          currentVoteDraft.options[index].copyWith(imageAttachment: attachment),
+        ),
+      );
+      _setStatusMessage('已选择投票图片 ${index + 1}。');
+    } catch (_) {
+      _setStatusMessage('选择投票图片失败，请稍后再试。');
+    }
+  }
+
+  void removeVoteOptionImage(int index) {
+    final currentVoteDraft = _voteDraft;
+    if (currentVoteDraft == null ||
+        index < 0 ||
+        index >= currentVoteDraft.options.length ||
+        currentVoteDraft.options[index].imageAttachment == null) {
+      return;
+    }
+
+    _updateVoteDraft(
+      currentVoteDraft.copyOption(
+        index,
+        currentVoteDraft.options[index].copyWith(clearImageAttachment: true),
+      ),
+    );
+    _setStatusMessage('已移除投票图片 ${index + 1}。');
+  }
 
   void updateTitle(String value) {
     if (_title == value) {
@@ -81,48 +228,6 @@ class ThreadComposeViewModel extends ChangeNotifier {
     }
 
     _title = value;
-    notifyListeners();
-  }
-
-  String? describeModeSwitch(ThreadComposeMode nextMode) {
-    if (nextMode == _mode) {
-      return null;
-    }
-
-    return switch (nextMode) {
-      ThreadComposeMode.videoOnly
-          when _richTextComposer.hasPublishableContent =>
-        '切换到视频主贴会清空当前图文正文和附件占位。',
-      ThreadComposeMode.richText when _videoAttachment != null =>
-        '切换到图文主贴会移除当前视频草稿。',
-      _ => null,
-    };
-  }
-
-  void setMode(
-    ThreadComposeMode nextMode, {
-    bool discardCurrentModeContent = false,
-  }) {
-    if (nextMode == _mode) {
-      return;
-    }
-
-    final warning = describeModeSwitch(nextMode);
-    if (warning != null && !discardCurrentModeContent) {
-      return;
-    }
-
-    if (nextMode == ThreadComposeMode.videoOnly && warning != null) {
-      _richTextComposer.replaceContent(RichTextComposerContent.empty());
-    }
-
-    if (nextMode == ThreadComposeMode.richText && warning != null) {
-      _videoAttachment = null;
-    }
-
-    _mode = nextMode;
-    _videoStatusMessage = null;
-    _richTextComposer.clearStatusMessage();
     notifyListeners();
   }
 
@@ -136,6 +241,10 @@ class ThreadComposeViewModel extends ChangeNotifier {
 
   Future<void> pickAndInsertImage() {
     return _richTextComposer.pickAndInsertImage();
+  }
+
+  Future<void> pickAndInsertVideo() {
+    return _richTextComposer.pickAndInsertVideoEmbed();
   }
 
   Future<BluefishImagePlaceholderEmbedData?> pickImageForDetailsEmbed() {
@@ -161,94 +270,78 @@ class ThreadComposeViewModel extends ChangeNotifier {
     _richTextComposer.removeAttachment(attachmentId);
   }
 
-  Future<void> selectVideoPlaceholder() async {
-    if (_videoAttachment?.uploadState == ComposerUploadState.uploading) {
-      return;
-    }
-
-    final pendingAttachment = ComposerAttachment(
-      id: _createComposerId('video-attachment'),
-      type: ComposerAttachmentType.video,
-      uploadState: ComposerUploadState.uploading,
-      label: '视频草稿',
-      duration: const Duration(minutes: 1, seconds: 28),
-      progress: 0.15,
-    );
-
-    _videoAttachment = pendingAttachment;
-    _videoStatusMessage = '已创建视频草稿占位，正在通过 stub 服务模拟上传。';
-    notifyListeners();
-
-    try {
-      final uploaded = await _videoUploadService.uploadVideo(pendingAttachment);
-      if (_videoAttachment?.id != pendingAttachment.id) {
-        return;
-      }
-
-      _videoAttachment = uploaded;
-      _videoStatusMessage = '视频草稿已就绪，可用于后续视频主贴或回贴扩展。';
-    } catch (_) {
-      if (_videoAttachment?.id != pendingAttachment.id) {
-        return;
-      }
-      _videoAttachment = pendingAttachment.copyWith(
-        uploadState: ComposerUploadState.failed,
-        progress: 0,
-        errorMessage: 'stub 上传失败',
-      );
-      _videoStatusMessage = '视频草稿上传失败。';
-    }
-
-    notifyListeners();
+  ComposerAttachment? findRichTextAttachmentById(String attachmentId) {
+    return _richTextComposer.findAttachmentById(attachmentId);
   }
 
-  void clearVideoDraft() {
-    if (_videoAttachment == null) {
-      return;
-    }
-    _videoAttachment = null;
-    notifyListeners();
-  }
+  Future<ComposerSubmissionReceipt> publishCurrentDraft({
+    ThreadPublishOptions? options,
+  }) async {
+    final publishOptions = options ?? _preferredPublishOptions;
+    _preferredPublishOptions = publishOptions;
 
-  Future<void> publishCurrentDraft() async {
     if (!canPublish) {
-      _setStatusMessageForCurrentMode('当前草稿还不满足发布条件。');
-      if (_mode == ThreadComposeMode.videoOnly) {
-        notifyListeners();
-      }
-      return;
+      throw const ThreadPublishException('当前草稿还不满足发布条件。');
     }
 
     _isSubmitting = true;
-    _setStatusMessageForCurrentMode(null);
+    _statusMessage = null;
+    _richTextComposer.setStatusMessage(null);
     notifyListeners();
 
     try {
-      switch (_mode) {
-        case ThreadComposeMode.richText:
-          final draftForPublish = RichTextThreadDraft.fromComposerContent(
-            title: _title,
-            content: _richTextComposer.buildSubmitExportedContent(),
-          );
-          final receipt = await _publishService.publishRichTextThread(
-            draftForPublish,
-          );
-          _richTextComposer.replaceContent(
-            draftForPublish.composerContent,
-            reloadDocument: false,
-          );
-          _richTextComposer.setStatusMessage(
-            '${receipt.summary}（${receipt.submittedAt.toLocal()}）',
-          );
-          break;
-        case ThreadComposeMode.videoOnly:
-          final receipt = await _publishService.publishVideoThread(videoDraft);
-          _videoStatusMessage =
-              '${receipt.summary}（${receipt.submittedAt.toLocal()}）';
-          break;
+      final submitContent = await _richTextComposer
+          .buildSubmitExportedContentAsync();
+      var draftForPublish = RichTextThreadDraft.fromComposerContent(
+        title: _title,
+        content: submitContent,
+        voteDraft: _voteDraft,
+        createdVoteId: _createdVoteId,
+      );
+      final currentVoteDraft = draftForPublish.voteDraft;
+      if (currentVoteDraft != null &&
+          (draftForPublish.createdVoteId == null ||
+              draftForPublish.createdVoteId! <= 0)) {
+        _setStatusMessage('正在创建投票并上传配图。');
+        final voteResult = await _voteCreateService.createVote(
+          currentVoteDraft,
+        );
+        _voteDraft = voteResult.draft;
+        _createdVoteId = voteResult.voteId;
+        draftForPublish = draftForPublish.copyWith(
+          voteDraft: voteResult.draft,
+          createdVoteId: voteResult.voteId,
+        );
       }
+
+      if (draftForPublish.createdVoteId != null) {
+        _setStatusMessage('投票已创建，正在发送主贴。');
+      }
+
+      final receipt = await _publishService.publishRichTextThread(
+        draftForPublish,
+        options: publishOptions,
+      );
+      _richTextComposer.replaceContent(
+        draftForPublish.composerContent,
+        reloadDocument: false,
+      );
+      _statusMessage = null;
+      return receipt;
+    } on ThreadVideoUploadException catch (error) {
+      throw ThreadPublishException(error.message);
+    } on ComposerImageUploadException catch (error) {
+      throw ThreadPublishException(error.message);
+    } on VoteCreateException catch (error) {
+      _setStatusMessage(error.message);
+      throw ThreadPublishException(error.message);
+    } on ThreadPublishException catch (error) {
+      if (_createdVoteId != null) {
+        _setStatusMessage('投票已创建，可直接重试主贴发送。${error.message}');
+      }
+      rethrow;
     } catch (_) {
-      _setStatusMessageForCurrentMode('stub 发布失败，请稍后再试。');
+      throw const ThreadPublishException('主贴发布失败，请稍后再试。');
     } finally {
       _isSubmitting = false;
       notifyListeners();
@@ -256,23 +349,37 @@ class ThreadComposeViewModel extends ChangeNotifier {
   }
 
   void _handleRichTextComposerChanged() {
+    if (_statusMessage == null) {
+      notifyListeners();
+      return;
+    }
+
     notifyListeners();
   }
 
-  void _setStatusMessageForCurrentMode(String? message) {
-    switch (_mode) {
-      case ThreadComposeMode.richText:
-        _richTextComposer.setStatusMessage(message);
-        break;
-      case ThreadComposeMode.videoOnly:
-        _videoStatusMessage = message;
-        break;
+  void _updateVoteDraft(ThreadVoteDraft nextDraft) {
+    final shouldClearCreatedVoteId =
+        _voteDraft == null ||
+        _voteDraft!.configurationSignature != nextDraft.configurationSignature;
+    _voteDraft = nextDraft;
+    if (shouldClearCreatedVoteId) {
+      _createdVoteId = null;
     }
+    notifyListeners();
   }
 
-  String _createComposerId(String prefix) {
-    _threadComposerIdCounter += 1;
-    return '$prefix-${DateTime.now().microsecondsSinceEpoch}-$_threadComposerIdCounter';
+  void _setStatusMessage(String? value) {
+    if (_statusMessage == value) {
+      return;
+    }
+
+    _statusMessage = value;
+    notifyListeners();
+  }
+
+  String _createVoteImageAttachmentId(int index) {
+    _voteImageAttachmentCounter += 1;
+    return 'vote-image-$index-${DateTime.now().microsecondsSinceEpoch}-$_voteImageAttachmentCounter';
   }
 
   @override
@@ -284,4 +391,4 @@ class ThreadComposeViewModel extends ChangeNotifier {
   }
 }
 
-int _threadComposerIdCounter = 0;
+int _voteImageAttachmentCounter = 0;

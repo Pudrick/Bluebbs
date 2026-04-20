@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart' as quill;
 
+import '../../models/composer/composer_attachment.dart';
 import '../../models/composer/quill_embed_models.dart';
 import '../../models/composer/quill_draft_utils.dart';
 import 'details_embed_card.dart';
+import 'video_placeholder_embed_card.dart';
 
 typedef DetailsEmbedUpdate =
     void Function(int offset, BluefishDetailsEmbedData data);
@@ -16,6 +18,7 @@ class QuillComposerEditor extends StatefulWidget {
   final DetailsEmbedUpdate onDetailsEmbedChanged;
   final DetailsEmbedImagePicker? onDetailsEmbedPickBodyImage;
   final ImagePlaceholderEmbedUpdate onImagePlaceholderChanged;
+  final ComposerAttachment? Function(String attachmentId)? attachmentById;
   final ValueChanged<int> onEmbedRemoved;
 
   const QuillComposerEditor({
@@ -25,6 +28,7 @@ class QuillComposerEditor extends StatefulWidget {
     required this.onDetailsEmbedChanged,
     this.onDetailsEmbedPickBodyImage,
     required this.onImagePlaceholderChanged,
+    this.attachmentById,
     required this.onEmbedRemoved,
   });
 
@@ -79,6 +83,11 @@ class _QuillComposerEditorState extends State<QuillComposerEditor> {
             _ImagePlaceholderEmbedBuilder(
               focusNode: _focusNode,
               onChanged: widget.onImagePlaceholderChanged,
+              onRemoved: widget.onEmbedRemoved,
+            ),
+            _VideoPlaceholderEmbedBuilder(
+              focusNode: _focusNode,
+              attachmentById: widget.attachmentById,
               onRemoved: widget.onEmbedRemoved,
             ),
           ],
@@ -381,6 +390,83 @@ class _ImagePlaceholderEmbedBuilder extends quill.EmbedBuilder {
           _BlockBoundaryTapTarget(
             key: ValueKey('image_embed_after_zone_$documentOffset'),
             gestureKey: ValueKey('image_embed_after_gesture_$documentOffset'),
+            onTap: () {
+              updateBoundarySelection(
+                collapsedSelectionAfterBlockEmbed(
+                  plainText: embedContext.controller.document.toPlainText(),
+                  embedOffset: documentOffset,
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+}
+
+class _VideoPlaceholderEmbedBuilder extends quill.EmbedBuilder {
+  final FocusNode focusNode;
+  final ComposerAttachment? Function(String attachmentId)? attachmentById;
+  final ValueChanged<int> onRemoved;
+
+  const _VideoPlaceholderEmbedBuilder({
+    required this.focusNode,
+    required this.attachmentById,
+    required this.onRemoved,
+  });
+
+  @override
+  String get key => bluefishVideoPlaceholderEmbedType;
+
+  @override
+  Widget build(BuildContext context, quill.EmbedContext embedContext) {
+    final data = BluefishVideoPlaceholderEmbedData.fromJsonString(
+      embedContext.node.value.data as String,
+    );
+    final documentOffset = embedContext.node.documentOffset;
+    final attachment = attachmentById?.call(data.attachmentId);
+
+    void updateBoundarySelection(TextSelection selection) {
+      focusNode.requestFocus();
+      embedContext.controller.updateSelection(
+        selection,
+        quill.ChangeSource.local,
+      );
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (embedContext.readOnly)
+          const SizedBox(height: 6)
+        else
+          _BlockBoundaryTapTarget(
+            key: ValueKey('video_embed_before_zone_$documentOffset'),
+            gestureKey: ValueKey('video_embed_before_gesture_$documentOffset'),
+            onTap: () {
+              updateBoundarySelection(
+                collapsedSelectionBeforeBlockEmbed(
+                  plainText: embedContext.controller.document.toPlainText(),
+                  embedOffset: documentOffset,
+                ),
+              );
+            },
+          ),
+        VideoPlaceholderEmbedCard(
+          data: data,
+          attachment: attachment,
+          readOnly: embedContext.readOnly,
+          onRemove: embedContext.readOnly
+              ? null
+              : () => onRemoved(documentOffset),
+        ),
+        if (embedContext.readOnly)
+          const SizedBox(height: 6)
+        else
+          _BlockBoundaryTapTarget(
+            key: ValueKey('video_embed_after_zone_$documentOffset'),
+            gestureKey: ValueKey('video_embed_after_gesture_$documentOffset'),
             onTap: () {
               updateBoundarySelection(
                 collapsedSelectionAfterBlockEmbed(

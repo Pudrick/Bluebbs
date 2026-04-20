@@ -108,6 +108,7 @@ class RichTextComposerController extends ChangeNotifier {
 
   Future<ComposerNormalizedRichTextDocument>
   buildSubmitNormalizedDocumentAsync() async {
+    prepareVideoAttachmentsForSubmit();
     await prepareImageAttachmentsForSubmit();
     return buildSubmitNormalizedDocument();
   }
@@ -118,6 +119,7 @@ class RichTextComposerController extends ChangeNotifier {
   }
 
   Future<RichTextComposerContent> buildSubmitExportedContentAsync() async {
+    prepareVideoAttachmentsForSubmit();
     await prepareImageAttachmentsForSubmit();
     return buildSubmitExportedContent();
   }
@@ -130,6 +132,7 @@ class RichTextComposerController extends ChangeNotifier {
   }
 
   Future<String> buildSubmitJsonV3Async({bool pretty = false}) async {
+    prepareVideoAttachmentsForSubmit();
     await prepareImageAttachmentsForSubmit();
     return buildSubmitJsonV3(pretty: pretty);
   }
@@ -141,8 +144,46 @@ class RichTextComposerController extends ChangeNotifier {
   }
 
   Future<String> buildSubmitContentAsync() async {
+    prepareVideoAttachmentsForSubmit();
     await prepareImageAttachmentsForSubmit();
     return buildSubmitContent();
+  }
+
+  void prepareVideoAttachmentsForSubmit() {
+    final referencedEmbeds = _collectReferencedVideoEmbeds(
+      _content.deltaJson,
+      depth: 0,
+    );
+    if (referencedEmbeds.isEmpty) {
+      return;
+    }
+
+    for (final entry in referencedEmbeds.entries) {
+      final attachment = _findAttachmentById(entry.key);
+      if (attachment == null) {
+        throw const ThreadVideoUploadException('当前视频附件已丢失，请重新插入后再试。');
+      }
+      if (attachment.uploadState == ComposerUploadState.failed) {
+        throw ThreadVideoUploadException(
+          attachment.errorMessage?.trim().isNotEmpty == true
+              ? attachment.errorMessage!.trim()
+              : '视频附件上传失败，请移除后重试。',
+        );
+      }
+      if (attachment.uploadState != ComposerUploadState.uploaded) {
+        throw const ThreadVideoUploadException('视频附件仍在上传，请稍候再发。');
+      }
+
+      final signedRemoteUrl = attachment.signedRemoteUrl?.trim();
+      final remoteUrl = attachment.remoteUrl?.trim();
+      final effectiveSourceUrl =
+          (signedRemoteUrl != null && signedRemoteUrl.isNotEmpty)
+          ? signedRemoteUrl
+          : remoteUrl;
+      if (effectiveSourceUrl == null || effectiveSourceUrl.isEmpty) {
+        throw const ThreadVideoUploadException('视频附件还未生成可用地址，请稍候再试。');
+      }
+    }
   }
 
   Future<void> prepareImageAttachmentsForSubmit() async {
@@ -328,6 +369,88 @@ class RichTextComposerController extends ChangeNotifier {
     return imagePayload.embedData;
   }
 
+  Future<void> pickAndInsertVideoEmbed() async {
+    final pendingVideo = ComposerAttachment(
+      id: _createComposerId('video-attachment'),
+      type: ComposerAttachmentType.video,
+      uploadState: ComposerUploadState.uploading,
+      label: _videoAttachmentLabel,
+      duration: _videoAttachmentDuration,
+      progress: _videoAttachmentProgress,
+    );
+    final embedData = BluefishVideoPlaceholderEmbedData(
+      attachmentId: pendingVideo.id,
+      label: pendingVideo.label,
+    );
+
+    _content = _content.copyWith(
+      attachments: <ComposerAttachment>[..._content.attachments, pendingVideo],
+      clearBodyHtml: true,
+    );
+    _statusMessage = _videoUploadStartedMessage;
+    _insertBlockEmbedWithLineBreaks(BluefishVideoPlaceholderEmbed(embedData));
+    if (!_isDisposed) {
+      notifyListeners();
+    }
+
+    try {
+      final uploaded = await _videoUploadService.uploadVideo(pendingVideo);
+      if (_isDisposed) {
+        return;
+      }
+
+      _replaceAttachmentForSubmit(uploaded, notify: false);
+      _updateVideoPlaceholderEmbed(
+        uploaded.id,
+        (current) => current.copyWith(
+          label: uploaded.label,
+          sourceUrl: _resolveVideoPreviewSourceUrl(uploaded),
+          posterUrl: _resolveVideoPreviewPosterUrl(uploaded),
+        ),
+      );
+      _statusMessage = _videoUploadReadyMessage;
+    } on ThreadVideoUploadCanceledException catch (error) {
+      if (_isDisposed) {
+        return;
+      }
+
+      removeAttachment(pendingVideo.id);
+      _statusMessage = error.message;
+    } on ThreadVideoUploadException catch (error) {
+      if (_isDisposed) {
+        return;
+      }
+
+      _replaceAttachmentForSubmit(
+        pendingVideo.copyWith(
+          uploadState: ComposerUploadState.failed,
+          progress: 0,
+          errorMessage: error.message,
+        ),
+        notify: false,
+      );
+      _statusMessage = error.message;
+    } catch (_) {
+      if (_isDisposed) {
+        return;
+      }
+
+      _replaceAttachmentForSubmit(
+        pendingVideo.copyWith(
+          uploadState: ComposerUploadState.failed,
+          progress: 0,
+          errorMessage: _videoUploadFailedMessage,
+        ),
+        notify: false,
+      );
+      _statusMessage = _videoUploadFailedMessage;
+    }
+
+    if (!_isDisposed) {
+      notifyListeners();
+    }
+  }
+
   Future<
     ({
       ComposerAttachment attachment,
@@ -390,6 +513,39 @@ class RichTextComposerController extends ChangeNotifier {
         clearBodyHtml: true,
       );
       _statusMessage = _videoUploadReadyMessage;
+    } on ThreadVideoUploadCanceledException catch (error) {
+      if (_isDisposed) {
+        return;
+      }
+
+      _content = _content.copyWith(
+        attachments: _content.attachments
+            .where((attachment) => attachment.id != pendingVideo.id)
+            .toList(growable: false),
+        clearBodyHtml: true,
+      );
+      _statusMessage = error.message;
+    } on ThreadVideoUploadException catch (error) {
+      if (_isDisposed) {
+        return;
+      }
+
+      _content = _content.copyWith(
+        attachments: _content.attachments
+            .map((attachment) {
+              if (attachment.id != pendingVideo.id) {
+                return attachment;
+              }
+              return attachment.copyWith(
+                uploadState: ComposerUploadState.failed,
+                progress: 0,
+                errorMessage: error.message,
+              );
+            })
+            .toList(growable: false),
+        clearBodyHtml: true,
+      );
+      _statusMessage = error.message;
     } catch (_) {
       if (_isDisposed) {
         return;
@@ -404,7 +560,7 @@ class RichTextComposerController extends ChangeNotifier {
               return attachment.copyWith(
                 uploadState: ComposerUploadState.failed,
                 progress: 0,
-                errorMessage: 'stub 上传失败',
+                errorMessage: _videoUploadFailedMessage,
               );
             })
             .toList(growable: false),
@@ -466,6 +622,20 @@ class RichTextComposerController extends ChangeNotifier {
       return;
     }
 
+    final videoOffset = _findVideoPlaceholderOffsetByAttachmentId(
+      _serializeControllerDelta(),
+      attachmentId,
+    );
+    if (videoOffset != null) {
+      _controller.replaceText(
+        videoOffset,
+        1,
+        '',
+        TextSelection.collapsed(offset: videoOffset),
+      );
+      return;
+    }
+
     if (_removeImagePlaceholderFromDetailsEmbeds(attachmentId)) {
       return;
     }
@@ -518,6 +688,10 @@ class RichTextComposerController extends ChangeNotifier {
     );
 
     return (attachment: attachment, embedData: embedData);
+  }
+
+  ComposerAttachment? findAttachmentById(String attachmentId) {
+    return _findAttachmentById(attachmentId);
   }
 
   void _insertBlockEmbedWithLineBreaks(quill.Embeddable embed) {
@@ -674,27 +848,55 @@ class RichTextComposerController extends ChangeNotifier {
     List<Map<String, dynamic>> deltaJson,
   ) {
     final referencedEmbeds = _collectReferencedImageEmbeds(deltaJson, depth: 0);
+    final referencedVideoEmbeds = _collectReferencedVideoEmbeds(
+      deltaJson,
+      depth: 0,
+    );
     final existingImageAttachmentIds = _content.attachments
         .where((attachment) => attachment.type == ComposerAttachmentType.image)
+        .map((attachment) => attachment.id)
+        .toSet();
+    final existingVideoAttachmentIds = _content.attachments
+        .where((attachment) => attachment.type == ComposerAttachmentType.video)
         .map((attachment) => attachment.id)
         .toSet();
 
     final synchronizedAttachments = _content.attachments
         .where(
           (attachment) =>
-              attachment.type != ComposerAttachmentType.image ||
-              referencedEmbeds.containsKey(attachment.id),
+              (attachment.type != ComposerAttachmentType.image ||
+                  referencedEmbeds.containsKey(attachment.id)) &&
+              (attachment.type != ComposerAttachmentType.video ||
+                  referencedVideoEmbeds.containsKey(attachment.id)),
         )
         .map((attachment) {
-          final embed = referencedEmbeds[attachment.id];
-          if (embed == null) {
-            return attachment;
+          if (attachment.type == ComposerAttachmentType.image) {
+            final embed = referencedEmbeds[attachment.id];
+            if (embed == null) {
+              return attachment;
+            }
+            return attachment.copyWith(label: embed.label);
           }
-          return attachment.copyWith(label: embed.label);
+
+          if (attachment.type == ComposerAttachmentType.video) {
+            final embed = referencedVideoEmbeds[attachment.id];
+            if (embed == null) {
+              return attachment;
+            }
+            return attachment.copyWith(
+              label: embed.label,
+              localPath:
+                  attachment.localPath ??
+                  _resolveLocalMediaPath(embed.sourceUrl),
+              thumbnailUrl: attachment.thumbnailUrl ?? embed.posterUrl,
+            );
+          }
+
+          return attachment;
         })
         .toList(growable: false);
 
-    final addedAttachments = referencedEmbeds.entries
+    final addedImageAttachments = referencedEmbeds.entries
         .where((entry) => !existingImageAttachmentIds.contains(entry.key))
         .map((entry) {
           final embed = entry.value;
@@ -710,10 +912,35 @@ class RichTextComposerController extends ChangeNotifier {
           );
         })
         .toList(growable: false);
+    final addedVideoAttachments = referencedVideoEmbeds.entries
+        .where((entry) => !existingVideoAttachmentIds.contains(entry.key))
+        .map((entry) {
+          final embed = entry.value;
+          final sourceUrl = embed.sourceUrl?.trim();
+          final remoteUrl = _looksLikeRemoteMediaUrl(sourceUrl)
+              ? sourceUrl
+              : null;
+          final localPath = remoteUrl == null
+              ? _resolveLocalMediaPath(sourceUrl)
+              : null;
+          return ComposerAttachment(
+            id: embed.attachmentId,
+            type: ComposerAttachmentType.video,
+            uploadState: remoteUrl == null
+                ? ComposerUploadState.pending
+                : ComposerUploadState.uploaded,
+            label: embed.label,
+            localPath: localPath,
+            remoteUrl: remoteUrl,
+            thumbnailUrl: embed.posterUrl,
+          );
+        })
+        .toList(growable: false);
 
     return <ComposerAttachment>[
       ...synchronizedAttachments,
-      ...addedAttachments,
+      ...addedImageAttachments,
+      ...addedVideoAttachments,
     ];
   }
 
@@ -755,6 +982,56 @@ class RichTextComposerController extends ChangeNotifier {
         );
         embeds.addAll(
           _collectReferencedImageEmbeds(
+            detailsData.bodyDeltaJson,
+            depth: depth + 1,
+          ),
+        );
+      } catch (_) {
+        continue;
+      }
+    }
+
+    return embeds;
+  }
+
+  Map<String, BluefishVideoPlaceholderEmbedData> _collectReferencedVideoEmbeds(
+    List<Map<String, dynamic>> deltaJson, {
+    required int depth,
+  }) {
+    final embeds = <String, BluefishVideoPlaceholderEmbedData>{};
+    if (depth > 6) {
+      return embeds;
+    }
+
+    for (final operation in deltaJson) {
+      final insert = operation['insert'];
+      if (insert is! Map) {
+        continue;
+      }
+
+      if (insert.containsKey(bluefishVideoPlaceholderEmbedType)) {
+        try {
+          final embedData = BluefishVideoPlaceholderEmbedData.fromJsonString(
+            insert[bluefishVideoPlaceholderEmbedType].toString(),
+          );
+          if (embedData.attachmentId.trim().isNotEmpty) {
+            embeds[embedData.attachmentId] = embedData;
+          }
+        } catch (_) {
+          continue;
+        }
+      }
+
+      if (!insert.containsKey(bluefishDetailsEmbedType)) {
+        continue;
+      }
+
+      try {
+        final detailsData = BluefishDetailsEmbedData.fromJsonString(
+          insert[bluefishDetailsEmbedType].toString(),
+        );
+        embeds.addAll(
+          _collectReferencedVideoEmbeds(
             detailsData.bodyDeltaJson,
             depth: depth + 1,
           ),
@@ -859,6 +1136,43 @@ class RichTextComposerController extends ChangeNotifier {
     return true;
   }
 
+  void _updateVideoPlaceholderEmbed(
+    String attachmentId,
+    BluefishVideoPlaceholderEmbedData Function(
+      BluefishVideoPlaceholderEmbedData current,
+    )
+    updater,
+  ) {
+    final deltaJson = _serializeControllerDelta();
+    final offset = _findVideoPlaceholderOffsetByAttachmentId(
+      deltaJson,
+      attachmentId,
+    );
+    if (offset == null) {
+      return;
+    }
+
+    final operation = deltaJson.firstWhere((element) {
+      final insert = element['insert'];
+      if (insert is! Map) {
+        return false;
+      }
+      if (!insert.containsKey(bluefishVideoPlaceholderEmbedType)) {
+        return false;
+      }
+      final embed = BluefishVideoPlaceholderEmbedData.fromJsonString(
+        insert[bluefishVideoPlaceholderEmbedType].toString(),
+      );
+      return embed.attachmentId == attachmentId;
+    });
+    final current = BluefishVideoPlaceholderEmbedData.fromJsonString(
+      (operation['insert']
+              as Map<String, dynamic>)[bluefishVideoPlaceholderEmbedType]
+          .toString(),
+    );
+    _replaceEmbed(offset, BluefishVideoPlaceholderEmbed(updater(current)));
+  }
+
   int? _findImagePlaceholderOffsetByAttachmentId(
     List<Map<String, dynamic>> deltaJson,
     String attachmentId,
@@ -875,6 +1189,33 @@ class RichTextComposerController extends ChangeNotifier {
           insert.containsKey(bluefishImagePlaceholderEmbedType)) {
         final embedData = BluefishImagePlaceholderEmbedData.fromJsonString(
           insert[bluefishImagePlaceholderEmbedType].toString(),
+        );
+        if (embedData.attachmentId == attachmentId) {
+          return offset;
+        }
+      }
+
+      offset += 1;
+    }
+    return null;
+  }
+
+  int? _findVideoPlaceholderOffsetByAttachmentId(
+    List<Map<String, dynamic>> deltaJson,
+    String attachmentId,
+  ) {
+    var offset = 0;
+    for (final operation in deltaJson) {
+      final insert = operation['insert'];
+      if (insert is String) {
+        offset += insert.length;
+        continue;
+      }
+
+      if (insert is Map &&
+          insert.containsKey(bluefishVideoPlaceholderEmbedType)) {
+        final embedData = BluefishVideoPlaceholderEmbedData.fromJsonString(
+          insert[bluefishVideoPlaceholderEmbedType].toString(),
         );
         if (embedData.attachmentId == attachmentId) {
           return offset;
@@ -943,6 +1284,55 @@ class RichTextComposerController extends ChangeNotifier {
       progress: progress ?? attachment.progress,
       errorMessage: errorMessage,
     );
+  }
+
+  String? _resolveVideoPreviewSourceUrl(ComposerAttachment attachment) {
+    final localPath = attachment.localPath?.trim();
+    if (localPath != null && localPath.isNotEmpty) {
+      return localPath;
+    }
+
+    final signedRemoteUrl = attachment.signedRemoteUrl?.trim();
+    if (signedRemoteUrl != null && signedRemoteUrl.isNotEmpty) {
+      return signedRemoteUrl;
+    }
+
+    final remoteUrl = attachment.remoteUrl?.trim();
+    if (remoteUrl != null && remoteUrl.isNotEmpty) {
+      return remoteUrl;
+    }
+
+    return null;
+  }
+
+  String? _resolveVideoPreviewPosterUrl(ComposerAttachment attachment) {
+    final thumbnailUrl = attachment.thumbnailUrl?.trim();
+    if (thumbnailUrl != null && thumbnailUrl.isNotEmpty) {
+      return thumbnailUrl;
+    }
+    return null;
+  }
+
+  String? _resolveLocalMediaPath(String? sourceUrl) {
+    final normalized = sourceUrl?.trim();
+    if (normalized == null || normalized.isEmpty) {
+      return null;
+    }
+    return _looksLikeRemoteMediaUrl(normalized) ? null : normalized;
+  }
+
+  bool _looksLikeRemoteMediaUrl(String? sourceUrl) {
+    final normalized = sourceUrl?.trim();
+    if (normalized == null || normalized.isEmpty) {
+      return false;
+    }
+
+    final uri = Uri.tryParse(normalized);
+    final scheme = uri?.scheme.toLowerCase();
+    return scheme == 'http' ||
+        scheme == 'https' ||
+        scheme == 'data' ||
+        scheme == 'blob';
   }
 
   void _reloadController() {

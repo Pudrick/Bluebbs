@@ -5,12 +5,15 @@ import 'package:flutter_quill/flutter_quill.dart' as quill;
 
 const String bluefishDetailsEmbedType = 'bluefish-details';
 const String bluefishImagePlaceholderEmbedType = 'bluefish-image-placeholder';
+const String bluefishVideoPlaceholderEmbedType = 'bluefish-video-placeholder';
 const String bluefishDividerEmbedType = 'divider';
 const Set<String> bluefishBlockEmbedTypes = <String>{
   bluefishDetailsEmbedType,
   bluefishImagePlaceholderEmbedType,
+  bluefishVideoPlaceholderEmbedType,
   bluefishDividerEmbedType,
 };
+const Object _embedFieldUnset = Object();
 
 @immutable
 class BluefishDetailsEmbedData {
@@ -208,6 +211,74 @@ class BluefishImagePlaceholderEmbed extends quill.Embeddable {
 
   BluefishImagePlaceholderEmbedData get embedData =>
       BluefishImagePlaceholderEmbedData.fromJsonString(data as String);
+}
+
+@immutable
+class BluefishVideoPlaceholderEmbedData {
+  final String attachmentId;
+  final String label;
+  final String? sourceUrl;
+  final String? posterUrl;
+
+  const BluefishVideoPlaceholderEmbedData({
+    required this.attachmentId,
+    required this.label,
+    this.sourceUrl,
+    this.posterUrl,
+  });
+
+  factory BluefishVideoPlaceholderEmbedData.fromJson(
+    Map<String, dynamic> json,
+  ) {
+    return BluefishVideoPlaceholderEmbedData(
+      attachmentId: json['attachmentId']?.toString() ?? '',
+      label: json['label']?.toString() ?? '视频',
+      sourceUrl: json['sourceUrl']?.toString(),
+      posterUrl: json['posterUrl']?.toString(),
+    );
+  }
+
+  factory BluefishVideoPlaceholderEmbedData.fromJsonString(String jsonString) {
+    return BluefishVideoPlaceholderEmbedData.fromJson(
+      Map<String, dynamic>.from(jsonDecode(jsonString) as Map),
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'attachmentId': attachmentId,
+      'label': label,
+      'sourceUrl': sourceUrl,
+      'posterUrl': posterUrl,
+    };
+  }
+
+  String toJsonString() => jsonEncode(toJson());
+
+  BluefishVideoPlaceholderEmbedData copyWith({
+    String? label,
+    Object? sourceUrl = _embedFieldUnset,
+    Object? posterUrl = _embedFieldUnset,
+  }) {
+    return BluefishVideoPlaceholderEmbedData(
+      attachmentId: attachmentId,
+      label: label ?? this.label,
+      sourceUrl: identical(sourceUrl, _embedFieldUnset)
+          ? this.sourceUrl
+          : sourceUrl as String?,
+      posterUrl: identical(posterUrl, _embedFieldUnset)
+          ? this.posterUrl
+          : posterUrl as String?,
+    );
+  }
+}
+
+class BluefishVideoPlaceholderEmbed extends quill.Embeddable {
+  BluefishVideoPlaceholderEmbed(BluefishVideoPlaceholderEmbedData data)
+    : super(bluefishVideoPlaceholderEmbedType, data.toJsonString());
+
+  BluefishVideoPlaceholderEmbedData get embedData =>
+      BluefishVideoPlaceholderEmbedData.fromJsonString(data as String);
 }
 
 class BluefishDividerEmbed extends quill.Embeddable {

@@ -351,6 +351,7 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
       title: '发送回复',
       contextLabel: contextLabel,
       contextPreview: contextPreview,
+      allowVideoAttachments: true,
     );
     if (!mounted || result == null) {
       return;

@@ -92,6 +92,7 @@ class HtmlExportService {
       <String, _EmbedHtmlRenderer>{
         bluefishDetailsEmbedType: _renderDetailsEmbed,
         bluefishImagePlaceholderEmbedType: _renderImagePlaceholderEmbed,
+        bluefishVideoPlaceholderEmbedType: _renderVideoPlaceholderEmbed,
         bluefishDividerEmbedType: _renderDividerEmbed,
       };
 
@@ -107,6 +108,11 @@ class HtmlExportService {
   String _renderImagePlaceholderEmbed(String rawValue, _ExportContext context) {
     final data = BluefishImagePlaceholderEmbedData.fromJsonString(rawValue);
     return _renderImagePlaceholder(data);
+  }
+
+  String _renderVideoPlaceholderEmbed(String rawValue, _ExportContext context) {
+    final data = BluefishVideoPlaceholderEmbedData.fromJsonString(rawValue);
+    return _renderVideoPlaceholder(data);
   }
 
   String _renderDividerEmbed(String rawValue, _ExportContext context) {
@@ -161,6 +167,20 @@ class HtmlExportService {
     return '<div data-hupu-node="image"><img src="$escapedSourceUrl"></div>';
   }
 
+  String _renderVideoPlaceholder(BluefishVideoPlaceholderEmbedData data) {
+    final sourceUrl = data.sourceUrl?.trim();
+    if (sourceUrl == null || sourceUrl.isEmpty) {
+      return '';
+    }
+
+    final escapedSourceUrl = _escapeHtml(sourceUrl);
+    final posterUrl = data.posterUrl?.trim();
+    final posterAttribute = posterUrl == null || posterUrl.isEmpty
+        ? ''
+        : ' poster="${_escapeHtml(posterUrl)}"';
+    return '<video src="$escapedSourceUrl"$posterAttribute controls></video>';
+  }
+
   String _escapeHtml(String input) {
     return input
         .replaceAll('&', '&amp;')
@@ -204,6 +224,15 @@ class HtmlExportService {
           final imageNode = _normalizeImageElement(node);
           if (imageNode != null) {
             normalized.add(imageNode);
+          }
+          continue;
+        }
+
+        if (_isVideoNode(node)) {
+          flushInlineBuffer();
+          final videoNode = _normalizeVideoElement(node);
+          if (videoNode != null) {
+            normalized.add(videoNode);
           }
           continue;
         }
@@ -302,6 +331,10 @@ class HtmlExportService {
       case 'details':
         return <ComposerNormalizedRichTextNode>[
           _normalizeDetailsElement(element),
+        ];
+      case 'video':
+        return <ComposerNormalizedRichTextNode>[
+          if (_normalizeVideoElement(element) case final videoNode?) videoNode,
         ];
       case 'a':
         return <ComposerNormalizedRichTextNode>[
@@ -446,6 +479,15 @@ class HtmlExportService {
           continue;
         }
 
+        if (_isVideoNode(node)) {
+          flushInlineBuffer(forceEmptyParagraph: false);
+          final videoNode = _normalizeVideoElement(node);
+          if (videoNode != null) {
+            children.add(videoNode);
+          }
+          continue;
+        }
+
         final tagName = node.localName?.toLowerCase();
         if (tagName == 'ol' || tagName == 'ul') {
           flushInlineBuffer(forceEmptyParagraph: false);
@@ -586,6 +628,10 @@ class HtmlExportService {
       }
 
       if (_isImageNode(node)) {
+        continue;
+      }
+
+      if (_isVideoNode(node)) {
         continue;
       }
 
@@ -771,6 +817,40 @@ class HtmlExportService {
     );
   }
 
+  ComposerNormalizedRichTextElementNode? _normalizeVideoElement(
+    html_dom.Element element,
+  ) {
+    final videoElement = element.localName?.toLowerCase() == 'video'
+        ? element
+        : element.querySelector('video');
+    if (videoElement == null) {
+      return null;
+    }
+
+    final src =
+        videoElement.attributes['src']?.trim() ??
+        videoElement.attributes['data-origin']?.trim() ??
+        videoElement.querySelector('source')?.attributes['src']?.trim();
+    if (src == null || src.isEmpty) {
+      return null;
+    }
+
+    final poster =
+        videoElement.attributes['poster']?.trim() ??
+        videoElement.attributes['data-cover']?.trim();
+    return ComposerNormalizedRichTextElementNode(
+      tagName: 'video',
+      attributes: <String, String>{
+        'src': src,
+        'controls': videoElement.attributes.containsKey('controls')
+            ? videoElement.attributes['controls'] ?? ''
+            : '',
+        if (poster != null && poster.isNotEmpty) 'poster': poster,
+        'data-hupu-node': 'video',
+      },
+    );
+  }
+
   bool _isBlockLikeNode(html_dom.Element element) {
     final tagName = element.localName?.toLowerCase();
     if (tagName == null || tagName.isEmpty) {
@@ -782,6 +862,7 @@ class HtmlExportService {
         tagName == 'ul' ||
         tagName == 'li' ||
         tagName == 'hr' ||
+        tagName == 'video' ||
         tagName == 'details' ||
         tagName == 'blockquote' ||
         tagName == 'pre' ||
@@ -803,6 +884,17 @@ class HtmlExportService {
             element.classes.contains('slate-image'));
   }
 
+  bool _isVideoNode(html_dom.Element element) {
+    final tagName = element.localName?.toLowerCase();
+    if (tagName == 'video') {
+      return true;
+    }
+    return tagName == 'div' &&
+        (element.attributes['data-hupu-node']?.trim() == 'video' ||
+            element.classes.contains('slate-video')) &&
+        element.querySelector('video') != null;
+  }
+
   bool _isAlignmentWrapperNode(html_dom.Element element) {
     final tagName = element.localName?.toLowerCase();
     if (tagName != 'span' && tagName != 'div') {
@@ -819,7 +911,7 @@ class HtmlExportService {
     if (tagName != 'div' && tagName != 'span') {
       return false;
     }
-    if (_isImageNode(element)) {
+    if (_isImageNode(element) || _isVideoNode(element)) {
       return false;
     }
     return _hasDirectBlockChildren(element);
@@ -836,8 +928,10 @@ class HtmlExportService {
       }
       return _isBlockLikeNode(node) ||
           _isImageNode(node) ||
+          _isVideoNode(node) ||
           tagName == 'a' ||
-          tagName == 'img';
+          tagName == 'img' ||
+          tagName == 'video';
     });
   }
 

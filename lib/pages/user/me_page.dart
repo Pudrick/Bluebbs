@@ -132,21 +132,6 @@ class MePage extends StatelessWidget {
                                 },
                               ),
                               _MeFeatureItemData(
-                                key: 'history',
-                                title: '历史记录',
-                                icon: Icons.history_rounded,
-                                tone: _MeFeatureTone.neutral,
-                                onTap: () {
-                                  _openPlaceholderPage(
-                                    context,
-                                    title: '历史记录',
-                                    icon: Icons.history_rounded,
-                                    statusLabel: '占位入口',
-                                    description: '这里后续会整理最近浏览过的帖子与页面，方便继续阅读。',
-                                  );
-                                },
-                              ),
-                              _MeFeatureItemData(
                                 key: 'drafts',
                                 title: '草稿箱',
                                 icon: Icons.edit_note_rounded,

@@ -10,7 +10,9 @@ import '../../models/composer/thread_draft.dart';
 import '../../network/http_client.dart';
 import '../../services/composer/composer_image_picker_service.dart';
 import '../../services/composer/composer_image_upload_service.dart';
+import '../../services/composer/video_upload_config_service.dart';
 import 'package:bluefish/services/composer/thread_publish_service.dart';
+import 'package:bluefish/services/composer/thread_video_upload_service.dart';
 import '../../utils/floating_snack_bar.dart';
 import '../../viewModels/rich_text_composer_controller.dart';
 import 'composer_accessory_panel.dart';
@@ -161,14 +163,15 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
     super.initState();
     _publishService = _buildDefaultPublishService();
     _composer = RichTextComposerController(
+      videoUploadService: _buildDefaultVideoUploadService(),
       imagePickerService: widget.imagePickerService,
       imageUploadService:
           widget.imageUploadService ?? _buildDefaultImageUploadService(),
       imageAttachmentLabelPrefix: '回复图片',
-      videoAttachmentLabel: '回复视频草稿',
-      videoUploadStartedMessage: '正在模拟为回复附件上传视频。',
-      videoUploadReadyMessage: '回复视频草稿已就绪，后续接线时可直接沿用。',
-      videoUploadFailedMessage: '回复视频草稿上传失败。',
+      videoAttachmentLabel: '回复视频',
+      videoUploadStartedMessage: '正在选择并上传回复视频。',
+      videoUploadReadyMessage: '回复视频已上传，可随回复一起发送。',
+      videoUploadFailedMessage: '回复视频上传失败。',
     )..addListener(_handleComposerChanged);
     _fullscreenController = AnimationController(
       vsync: this,
@@ -480,7 +483,7 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
                                       const SizedBox(height: 4),
                                       Text(
                                         widget.allowVideoAttachments
-                                            ? '支持富文本、折叠说明、图片和视频附件草稿。'
+                                            ? '支持富文本、折叠说明、图片和视频附件。'
                                             : '支持富文本、折叠说明和图片。',
                                         style: textTheme.bodySmall?.copyWith(
                                           color: colorScheme.onSurfaceVariant,
@@ -546,7 +549,9 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
                                 const SizedBox(height: 12),
                                 ComposerAccessoryPanel(
                                   title: '附件与状态',
-                                  description: '已选择的图片会在发送前自动上传，视频附件仍保持草稿占位状态。',
+                                  description: widget.allowVideoAttachments
+                                      ? '已选择的图片会在发送前自动上传，视频会先上传并把远端地址写入回复。'
+                                      : '已选择的图片会在发送前自动上传。',
                                   attachments: draft.attachments,
                                   onRemoveAttachment: _removeAttachment,
                                 ),
@@ -570,7 +575,7 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
                                   child: Text(
                                     _composer.hasPublishableContent
                                         ? '草稿可发送'
-                                        : '请先输入正文、插入折叠说明/图片，或在开启视频扩展后添加视频',
+                                        : '请先输入正文、插入折叠说明/图片，或添加视频附件',
                                     style: textTheme.bodySmall?.copyWith(
                                       color: colorScheme.onSurfaceVariant,
                                     ),
@@ -624,6 +629,21 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
     }
   }
 
+  ThreadVideoUploadService _buildDefaultVideoUploadService() {
+    try {
+      final client = context.read<AppHttpClient>();
+      final authSessionManager = context.read<AuthSessionManager>();
+      final videoUploadConfigService = context.read<VideoUploadConfigService>();
+      return HupuThreadVideoUploadService(
+        client: client,
+        authSessionManager: authSessionManager,
+        videoUploadConfigService: videoUploadConfigService,
+      );
+    } on ProviderNotFoundException {
+      return const StubThreadVideoUploadService();
+    }
+  }
+
   ThreadPublishService _buildDefaultPublishService() {
     final threadId = widget.threadId?.trim();
     if (threadId == null || threadId.isEmpty) {
@@ -659,15 +679,19 @@ class _UnavailableReplyPublishService implements ThreadPublishService {
 
   @override
   Future<ComposerSubmissionReceipt> publishRichTextThread(
-    RichTextThreadDraft draft,
-  ) {
+    RichTextThreadDraft draft, {
+    required ThreadPublishOptions options,
+  }) {
     return Future<ComposerSubmissionReceipt>.error(
       UnsupportedError('Reply composer does not publish thread drafts.'),
     );
   }
 
   @override
-  Future<ComposerSubmissionReceipt> publishVideoThread(VideoThreadDraft draft) {
+  Future<ComposerSubmissionReceipt> publishVideoThread(
+    VideoThreadDraft draft, {
+    required ThreadPublishOptions options,
+  }) {
     return Future<ComposerSubmissionReceipt>.error(
       UnsupportedError('Reply composer does not publish video threads.'),
     );

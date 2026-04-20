@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:bluefish/data/local/app_database.dart';
 import 'package:bluefish/network/http_client.dart';
+import 'package:bluefish/services/composer/video_upload_config_service.dart';
 import 'package:bluefish/services/media/media_save_service.dart';
 import 'package:bluefish/services/message/message_follower_list_service.dart';
 import 'package:bluefish/services/message/unread_message_schema_service.dart';
@@ -50,6 +53,7 @@ class AppServices {
   final MediaSaveService mediaSaveService;
   final MessageFollowerListService messageFollowerListService;
   final UnreadMessageSchemaService unreadMessageSchemaService;
+  final VideoUploadConfigService videoUploadConfigService;
 
   const AppServices._({
     required this.appDatabase,
@@ -76,6 +80,7 @@ class AppServices {
     required this.mediaSaveService,
     required this.messageFollowerListService,
     required this.unreadMessageSchemaService,
+    required this.videoUploadConfigService,
   });
 
   static Future<AppServices> bootstrap({
@@ -91,6 +96,19 @@ class AppServices {
 
     final appDatabase = AppDatabase();
     final threadDetailService = ThreadDetailService(client: httpClient);
+    final videoUploadConfigService = VideoUploadConfigService(
+      client: httpClient,
+      refreshIntervalProvider: () => Duration(
+        hours: settingsViewModel.settings.videoUploadConfigRefreshIntervalHours,
+      ),
+    );
+    await videoUploadConfigService.ensureInitialized();
+    unawaited(
+      videoUploadConfigService.getConfig().then<void>(
+        (_) {},
+        onError: (_, __) {},
+      ),
+    );
 
     return AppServices._(
       appDatabase: appDatabase,
@@ -138,6 +156,7 @@ class AppServices {
       unreadMessageSchemaService: UnreadMessageSchemaService(
         client: httpClient,
       ),
+      videoUploadConfigService: videoUploadConfigService,
     );
   }
 }

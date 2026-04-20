@@ -67,6 +67,13 @@ class JsonV3ExportService {
       ];
     }
 
+    final videoAttrs = _extractVideoAttrs(node);
+    if (videoAttrs != null) {
+      return <Map<String, dynamic>>[
+        <String, dynamic>{'type': 'video', 'attrs': videoAttrs},
+      ];
+    }
+
     final tagName = node.tagName.toLowerCase();
     switch (tagName) {
       case 'p':
@@ -492,6 +499,40 @@ class JsonV3ExportService {
       if (src != null && src.isNotEmpty) {
         return src;
       }
+    }
+
+    return null;
+  }
+
+  Map<String, dynamic>? _extractVideoAttrs(
+    ComposerNormalizedRichTextElementNode element,
+  ) {
+    if (element.tagName == 'video') {
+      final src = element.attributes['src']?.trim();
+      if (src == null || src.isEmpty) {
+        return null;
+      }
+
+      final poster = element.attributes['poster']?.trim();
+      return <String, dynamic>{
+        'src': src,
+        'controls': element.attributes['controls'] ?? '',
+        if (poster != null && poster.isNotEmpty) 'poster': poster,
+      };
+    }
+
+    if (element.tagName != 'div' ||
+        element.attributes['data-hupu-node']?.trim() != 'video') {
+      return null;
+    }
+
+    for (final child in element.children) {
+      if (child is! ComposerNormalizedRichTextElementNode ||
+          child.tagName != 'video') {
+        continue;
+      }
+
+      return _extractVideoAttrs(child);
     }
 
     return null;

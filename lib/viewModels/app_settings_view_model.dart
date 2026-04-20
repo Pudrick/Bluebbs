@@ -178,6 +178,17 @@ class AppSettingsViewModel extends ChangeNotifier {
     );
   }
 
+  Future<void> updateVideoUploadConfigRefreshIntervalHours(
+    int videoUploadConfigRefreshIntervalHours,
+  ) {
+    return _applyAndPersist(
+      _settings.copyWith(
+        videoUploadConfigRefreshIntervalHours:
+            videoUploadConfigRefreshIntervalHours,
+      ),
+    );
+  }
+
   Future<void> updateShowLightUnreadBadge(bool showLightUnreadBadge) {
     return _applyAndPersist(
       _settings.copyWith(showLightUnreadBadge: showLightUnreadBadge),

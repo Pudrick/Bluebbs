@@ -5,6 +5,14 @@ import 'package:bluefish/viewModels/app_settings_view_model.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+String _formatVideoUploadConfigRefreshIntervalHours(int hours) {
+  if (hours % 24 == 0) {
+    final days = hours ~/ 24;
+    return days == 1 ? '1 天' : '$days 天';
+  }
+  return '$hours 小时';
+}
+
 class AdvancedSettingsPage extends StatelessWidget {
   const AdvancedSettingsPage({super.key});
 
@@ -177,6 +185,77 @@ class AdvancedSettingsPage extends StatelessWidget {
                   onTap: () {
                     _openApiVersionOverrideDialog(context, settingsViewModel);
                   },
+                ),
+              ),
+              const SizedBox(height: 12),
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.schedule_rounded),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              '视频上传配置后台刷新周期',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                          ),
+                          Text(
+                            _formatVideoUploadConfigRefreshIntervalHours(
+                              settings.videoUploadConfigRefreshIntervalHours,
+                            ),
+                            style: Theme.of(context).textTheme.labelLarge
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        '用于控制启动后或上传前静默刷新视频上传配置缓存的最短间隔；若上传时收到 481，仍会立即强制刷新一次。',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final hours
+                              in AppSettings
+                                  .videoUploadConfigRefreshIntervalHoursOptions)
+                            ChoiceChip(
+                              key: ValueKey(
+                                'advanced-settings-video-upload-config-interval-$hours',
+                              ),
+                              label: Text(
+                                _formatVideoUploadConfigRefreshIntervalHours(
+                                  hours,
+                                ),
+                              ),
+                              selected:
+                                  settings
+                                      .videoUploadConfigRefreshIntervalHours ==
+                                  hours,
+                              onSelected: (_) {
+                                settingsViewModel
+                                    .updateVideoUploadConfigRefreshIntervalHours(
+                                      hours,
+                                    );
+                              },
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        '默认值：${_formatVideoUploadConfigRefreshIntervalHours(AppSettings.defaultVideoUploadConfigRefreshIntervalHours)}。',
+                        style: Theme.of(context).textTheme.labelMedium,
+                      ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(height: 12),

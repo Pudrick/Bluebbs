@@ -181,6 +181,37 @@ class ImageSourceDeltaPostProcessor implements PreSendDeltaPostProcessor {
         }
       }
 
+      final videoPayload = insertMap[bluefishVideoPlaceholderEmbedType];
+      if (videoPayload != null) {
+        try {
+          final videoData = BluefishVideoPlaceholderEmbedData.fromJsonString(
+            videoPayload.toString(),
+          );
+          final resolvedVideoSourceUrl = _resolveVideoSourceUrl(
+            videoData,
+            attachmentsById: attachmentsById,
+          );
+          final resolvedPosterUrl = _resolveVideoPosterUrl(
+            videoData,
+            attachmentsById: attachmentsById,
+          );
+          if (resolvedVideoSourceUrl != videoData.sourceUrl ||
+              resolvedPosterUrl != videoData.posterUrl) {
+            operation['insert'] = <String, dynamic>{
+              ...insertMap,
+              bluefishVideoPlaceholderEmbedType: videoData
+                  .copyWith(
+                    sourceUrl: resolvedVideoSourceUrl,
+                    posterUrl: resolvedPosterUrl,
+                  )
+                  .toJsonString(),
+            };
+          }
+        } catch (_) {
+          // Preserve malformed video embeds as-is.
+        }
+      }
+
       final detailsPayload = insertMap[bluefishDetailsEmbedType];
       if (detailsPayload == null) {
         continue;
@@ -234,6 +265,52 @@ class ImageSourceDeltaPostProcessor implements PreSendDeltaPostProcessor {
     }
 
     return imageData.sourceUrl;
+  }
+
+  String? _resolveVideoSourceUrl(
+    BluefishVideoPlaceholderEmbedData videoData, {
+    required Map<String, ComposerAttachment> attachmentsById,
+  }) {
+    final attachment = attachmentsById[videoData.attachmentId];
+    final signedRemoteUrl = attachment?.signedRemoteUrl?.trim();
+    if (signedRemoteUrl != null && signedRemoteUrl.isNotEmpty) {
+      return signedRemoteUrl;
+    }
+
+    final remoteUrl = attachment?.remoteUrl?.trim();
+    if (remoteUrl != null && remoteUrl.isNotEmpty) {
+      return remoteUrl;
+    }
+
+    final currentSourceUrl = videoData.sourceUrl?.trim();
+    if (currentSourceUrl != null && currentSourceUrl.isNotEmpty) {
+      return currentSourceUrl;
+    }
+
+    final localPath = attachment?.localPath?.trim();
+    if (localPath != null && localPath.isNotEmpty) {
+      return localPath;
+    }
+
+    return videoData.sourceUrl;
+  }
+
+  String? _resolveVideoPosterUrl(
+    BluefishVideoPlaceholderEmbedData videoData, {
+    required Map<String, ComposerAttachment> attachmentsById,
+  }) {
+    final attachment = attachmentsById[videoData.attachmentId];
+    final thumbnailUrl = attachment?.thumbnailUrl?.trim();
+    if (thumbnailUrl != null && thumbnailUrl.isNotEmpty) {
+      return thumbnailUrl;
+    }
+
+    final currentPosterUrl = videoData.posterUrl?.trim();
+    if (currentPosterUrl != null && currentPosterUrl.isNotEmpty) {
+      return currentPosterUrl;
+    }
+
+    return videoData.posterUrl;
   }
 }
 
