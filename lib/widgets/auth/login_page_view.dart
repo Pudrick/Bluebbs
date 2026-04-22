@@ -76,10 +76,10 @@ class _LoginPageViewState extends State<LoginPageView> {
   String _statusText = '在网页中完成登录后，应用会自动尝试同步登录状态。';
   DateTime? _lastAutoSyncAt;
   DateTime? _lastLandingInterceptionAt;
-  bool _isInterceptAutoSyncScheduled = false;
-  int _interceptAutoSyncToken = 0;
+  bool _isPostLoginAutoSyncScheduled = false;
+  int _postLoginAutoSyncToken = 0;
 
-  bool get _useManualSyncAfterLoginOnWindows {
+  bool get _isWindowsPlatform {
     if (kIsWeb) {
       return false;
     }
@@ -96,18 +96,23 @@ class _LoginPageViewState extends State<LoginPageView> {
         defaultTargetPlatform == TargetPlatform.windows;
   }
 
+  bool get _shouldInterceptPostLoginLanding => _isSupportedPlatform;
+
+  String? get _webViewUserAgent =>
+      _isWindowsPlatform ? ApiConfig.userAgent : null;
+
   @override
   void initState() {
     super.initState();
     _cookieStore.resetSessionCapture();
-    if (_useManualSyncAfterLoginOnWindows) {
-      _statusText = 'Windows 端登录完成后会自动同步登录状态，若失败可手动点击“同步登录状态”。';
+    if (_shouldInterceptPostLoginLanding) {
+      _statusText = '登录完成后会自动同步登录状态，若失败可手动点击“同步登录状态”。';
     }
   }
 
   @override
   void dispose() {
-    _cancelPendingInterceptAutoSync();
+    _cancelPendingPostLoginAutoSync();
     _validator.dispose();
     super.dispose();
   }
@@ -129,10 +134,11 @@ class _LoginPageViewState extends State<LoginPageView> {
       final cookieJar = AuthCookieJar.fromCookies(cookies);
       if (cookieJar.isEmpty) {
         _updateStatus(
-          autoTriggered
-              ? '还没有检测到可用登录状态，登录完成后会继续自动检测。'
-              : '当前还没有读取到任何已登录状态',
+          autoTriggered ? '还没有检测到可用登录状态，登录完成后会继续自动检测。' : '当前还没有读取到任何已登录状态',
         );
+        if (autoTriggered) {
+          _schedulePostLoginAutoSyncRetryIfNeeded();
+        }
         if (!autoTriggered && mounted) {
           _showMessage('当前还没有读取到任何登录状态。');
         }
@@ -144,6 +150,7 @@ class _LoginPageViewState extends State<LoginPageView> {
           !cookieJar.containsCookieNamed('us') &&
           !cookieJar.containsCookieNamed('_HUPUSSOID')) {
         _updateStatus('已读取到登录，等待登录态稳定后继续检测。');
+        _schedulePostLoginAutoSyncRetryIfNeeded();
         return;
       }
 
@@ -154,6 +161,9 @@ class _LoginPageViewState extends State<LoginPageView> {
               ? '已检测到网页登录痕迹，但应用会话校验尚未通过。'
               : '已读取，但应用会话校验未通过，请确认已经登录成功。',
         );
+        if (autoTriggered) {
+          _schedulePostLoginAutoSyncRetryIfNeeded();
+        }
         if (!autoTriggered && mounted) {
           _showMessage('已读取，但应用会话校验未通过，请确认已经登录成功。');
         }
@@ -175,6 +185,9 @@ class _LoginPageViewState extends State<LoginPageView> {
       await _completeLoginFlow();
     } catch (_) {
       _updateStatus('同步登录状态失败，请稍后重试。');
+      if (autoTriggered) {
+        _schedulePostLoginAutoSyncRetryIfNeeded();
+      }
       if (!autoTriggered && mounted) {
         _showMessage('同步登录状态失败，请稍后重试。');
       }
@@ -193,7 +206,7 @@ class _LoginPageViewState extends State<LoginPageView> {
     }
 
     final authSessionManager = context.read<AuthSessionManager>();
-    _cancelPendingInterceptAutoSync();
+    _cancelPendingPostLoginAutoSync();
 
     setState(() {
       _isSyncingCookies = true;
@@ -256,7 +269,7 @@ class _LoginPageViewState extends State<LoginPageView> {
         ? '已拦截登录成功后的页面跳转，正在自动同步登录状态。'
         : '已阻止跳出登录页：$targetText';
     _showMessage(message);
-    _scheduleInterceptAutoSync(hasLikelySessionCookie: hasLikelySessionCookie);
+    _schedulePostLoginAutoSync(hasLikelySessionCookie: hasLikelySessionCookie);
   }
 
   Future<NavigationActionPolicy> _handleShouldOverrideUrlLoading(
@@ -266,7 +279,7 @@ class _LoginPageViewState extends State<LoginPageView> {
     final targetUrl = navigationAction.request.url;
     await _cookieStore.captureCookiesForUri(_tryParseWebUri(targetUrl));
     final isCandidate =
-        _useManualSyncAfterLoginOnWindows &&
+        _shouldInterceptPostLoginLanding &&
         navigationAction.isForMainFrame &&
         _looksLikePostLoginLanding(targetUrl);
     if (!isCandidate) {
@@ -290,7 +303,7 @@ class _LoginPageViewState extends State<LoginPageView> {
   }
 
   void _scheduleAutoSync() {
-    if (_useManualSyncAfterLoginOnWindows) {
+    if (_isWindowsPlatform) {
       return;
     }
 
@@ -305,42 +318,57 @@ class _LoginPageViewState extends State<LoginPageView> {
     unawaited(_syncLoginState(autoTriggered: true));
   }
 
-  void _scheduleInterceptAutoSync({required bool hasLikelySessionCookie}) {
-    if (!_useManualSyncAfterLoginOnWindows) {
+  void _schedulePostLoginAutoSync({required bool hasLikelySessionCookie}) {
+    if (!_shouldInterceptPostLoginLanding) {
       return;
     }
-    if (_isInterceptAutoSyncScheduled) {
+    if (_isPostLoginAutoSyncScheduled) {
       return;
     }
 
     final delay = hasLikelySessionCookie
         ? const Duration(milliseconds: 250)
         : const Duration(milliseconds: 500);
-    _interceptAutoSyncToken += 1;
-    final currentToken = _interceptAutoSyncToken;
-    _isInterceptAutoSyncScheduled = true;
+    _postLoginAutoSyncToken += 1;
+    final currentToken = _postLoginAutoSyncToken;
+    _isPostLoginAutoSyncScheduled = true;
     unawaited(() async {
       try {
         await Future<void>.delayed(delay);
-        if (!mounted || currentToken != _interceptAutoSyncToken) {
+        if (!mounted || currentToken != _postLoginAutoSyncToken) {
           return;
         }
+        _isPostLoginAutoSyncScheduled = false;
         await _syncLoginState(autoTriggered: true);
       } finally {
-        if (currentToken == _interceptAutoSyncToken) {
-          _isInterceptAutoSyncScheduled = false;
+        if (currentToken == _postLoginAutoSyncToken) {
+          _isPostLoginAutoSyncScheduled = false;
         }
       }
     }());
   }
 
-  void _cancelPendingInterceptAutoSync() {
-    if (!_isInterceptAutoSyncScheduled && _interceptAutoSyncToken == 0) {
+  void _schedulePostLoginAutoSyncRetryIfNeeded() {
+    final lastLandingInterceptionAt = _lastLandingInterceptionAt;
+    if (!_shouldInterceptPostLoginLanding ||
+        lastLandingInterceptionAt == null) {
+      return;
+    }
+    if (DateTime.now().difference(lastLandingInterceptionAt) >
+        const Duration(seconds: 8)) {
       return;
     }
 
-    _interceptAutoSyncToken += 1;
-    _isInterceptAutoSyncScheduled = false;
+    _schedulePostLoginAutoSync(hasLikelySessionCookie: false);
+  }
+
+  void _cancelPendingPostLoginAutoSync() {
+    if (!_isPostLoginAutoSyncScheduled && _postLoginAutoSyncToken == 0) {
+      return;
+    }
+
+    _postLoginAutoSyncToken += 1;
+    _isPostLoginAutoSyncScheduled = false;
   }
 
   void _captureCookiesForWebUri(WebUri? url) {
@@ -425,7 +453,7 @@ class _LoginPageViewState extends State<LoginPageView> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final loginGuideText = _useManualSyncAfterLoginOnWindows
+    final loginGuideText = _shouldInterceptPostLoginLanding
         ? '检测到登录成功跳转后会自动同步并校验，若失败仍可手动点击“同步登录状态”。'
         : '打开虎扑登录页后，自动校验登录是否生效。';
 
@@ -553,11 +581,11 @@ class _LoginPageViewState extends State<LoginPageView> {
                         javaScriptEnabled: true,
                         transparentBackground: false,
                         useShouldOverrideUrlLoading:
-                            _useManualSyncAfterLoginOnWindows,
+                            _shouldInterceptPostLoginLanding,
                         mediaPlaybackRequiresUserGesture: false,
                         allowsBackForwardNavigationGestures: true,
                         thirdPartyCookiesEnabled: true,
-                        userAgent: ApiConfig.userAgent,
+                        userAgent: _webViewUserAgent,
                       ),
                       onWebViewCreated: (controller) {
                         _webViewController = controller;
@@ -602,19 +630,21 @@ class _LoginPageViewState extends State<LoginPageView> {
                       onLoadResource: (controller, resource) {
                         _captureCookiesForWebUri(resource.url);
                       },
-                      shouldOverrideUrlLoading:
-                          _useManualSyncAfterLoginOnWindows
+                      shouldOverrideUrlLoading: _shouldInterceptPostLoginLanding
                           ? _handleShouldOverrideUrlLoading
                           : null,
                       onCloseWindow: (controller) {
-                        if (_useManualSyncAfterLoginOnWindows) {
-                          _cookieStore.freezeCapturedCookies();
+                        _cookieStore.freezeCapturedCookies();
+                        if (_isWindowsPlatform) {
                           _updateStatus('检测到网页登录流程结束，请点击“同步登录状态”。');
                           return;
                         }
 
-                        _updateStatus('网页登录触发关闭请求，正在校验登录状态...');
-                        _scheduleAutoSync();
+                        _lastLandingInterceptionAt = DateTime.now();
+                        _updateStatus('网页登录流程结束，正在自动同步登录状态...');
+                        _schedulePostLoginAutoSync(
+                          hasLikelySessionCookie: false,
+                        );
                       },
                       onReceivedError: (controller, request, error) {
                         _updateStatus('页面加载失败，请检查网络后重试。');

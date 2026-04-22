@@ -112,12 +112,22 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
                     ButtonSegment(
                       value: SortType.newestReply,
                       icon: Icon(Icons.update_rounded),
-                      label: Text('最新回复'),
+                      label: Text(
+                        '最新回复',
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.fade,
+                      ),
                     ),
                     ButtonSegment(
                       value: SortType.newestPublish,
                       icon: Icon(Icons.fiber_new_outlined),
-                      label: Text('最新发布'),
+                      label: Text(
+                        '最新发布',
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.fade,
+                      ),
                     ),
                   ],
                   selected: {titleList.currentSortType},
