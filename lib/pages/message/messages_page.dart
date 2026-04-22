@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bluefish/auth/auth_session_manager.dart';
 import 'package:bluefish/models/mention/mention_light.dart';
 import 'package:bluefish/models/mention/mention_reply.dart';
 import 'package:bluefish/models/private_message/private_message_list.dart';
@@ -46,6 +47,7 @@ class _MessagesPageState extends State<MessagesPage>
   int _lastReplySyncRequestCount = 0;
   int _lastLightSyncRequestCount = 0;
   int _lastPrivateSyncRequestCount = 0;
+  late bool _lastPrivateMessageLoggedInState;
 
   int get _replyUnreadCount => _replyViewModel.newList.length;
   int get _lightUnreadCount => _lightViewModel.newList.length;
@@ -56,6 +58,8 @@ class _MessagesPageState extends State<MessagesPage>
   @override
   void initState() {
     super.initState();
+    _lastPrivateMessageLoggedInState =
+        context.read<AuthSessionManager?>()?.isLoggedIn ?? true;
     _unreadMessageBadgeViewModel = Provider.of<UnreadMessageBadgeViewModel?>(
       context,
       listen: false,
@@ -84,6 +88,27 @@ class _MessagesPageState extends State<MessagesPage>
         _ensureTabInitialized(tab);
       }
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+
+    final isLoggedIn =
+        Provider.of<AuthSessionManager?>(context)?.isLoggedIn ?? true;
+    if (isLoggedIn == _lastPrivateMessageLoggedInState) {
+      return;
+    }
+
+    _lastPrivateMessageLoggedInState = isLoggedIn;
+    if (isLoggedIn) {
+      _ensureTabInitialized(MentionTab.privateMessage);
+      return;
+    }
+
+    _didInitPrivateMessage = false;
+    _lastPrivateSyncRequestCount = 0;
+    _privateMessageViewModel.clearState();
   }
 
   @override
@@ -182,6 +207,9 @@ class _MessagesPageState extends State<MessagesPage>
         if (_didInitPrivateMessage) {
           return;
         }
+        if (!(context.read<AuthSessionManager?>()?.isLoggedIn ?? true)) {
+          return;
+        }
         _didInitPrivateMessage = true;
         unawaited(_privateMessageViewModel.init());
         return;
@@ -241,6 +269,9 @@ class _MessagesPageState extends State<MessagesPage>
 
   @override
   Widget build(BuildContext context) {
+    final isPrivateMessageLoggedIn = context.select<AuthSessionManager?, bool>(
+      (sessionManager) => sessionManager?.isLoggedIn ?? true,
+    );
     _syncRouteIfNeeded();
 
     return Scaffold(
@@ -280,6 +311,7 @@ class _MessagesPageState extends State<MessagesPage>
                       ),
                       _PrivateMessagesTab(
                         viewModel: _privateMessageViewModel,
+                        isLoggedIn: isPrivateMessageLoggedIn,
                         onOpenConversation: _openConversation,
                       ),
                     ],
@@ -530,10 +562,12 @@ class _LightMessagesTab extends StatelessWidget {
 
 class _PrivateMessagesTab extends StatefulWidget {
   final PrivateMessageListViewModel viewModel;
+  final bool isLoggedIn;
   final ValueChanged<PrivateMessagePeek> onOpenConversation;
 
   const _PrivateMessagesTab({
     required this.viewModel,
+    required this.isLoggedIn,
     required this.onOpenConversation,
   });
 
@@ -577,6 +611,10 @@ class _PrivateMessagesTabState extends State<_PrivateMessagesTab> {
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.isLoggedIn) {
+      return const _PrivateMessagesLoginRequiredState();
+    }
+
     return ChangeNotifierProvider<PrivateMessageListViewModel>.value(
       value: widget.viewModel,
       child: Consumer<PrivateMessageListViewModel>(
@@ -645,6 +683,56 @@ class _PrivateMessagesTabState extends State<_PrivateMessagesTab> {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+class _PrivateMessagesLoginRequiredState extends StatelessWidget {
+  const _PrivateMessagesLoginRequiredState();
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.lock_outline_rounded,
+              size: 48,
+              color: colorScheme.primary,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              '未登录',
+              style: textTheme.titleSmall?.copyWith(
+                color: colorScheme.onSurface,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '登录后可查看最近私信会话。',
+              textAlign: TextAlign.center,
+              style: textTheme.bodyMedium?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: () async {
+                await context.pushLogin<void>();
+              },
+              icon: const Icon(Icons.login_rounded),
+              label: const Text('去登录'),
+            ),
+          ],
+        ),
       ),
     );
   }

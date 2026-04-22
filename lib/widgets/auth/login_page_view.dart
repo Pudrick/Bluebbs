@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bluefish/auth/auth_cookie_jar.dart';
 import 'package:bluefish/auth/auth_session_manager.dart';
 import 'package:bluefish/auth/web_login_session_service.dart';
+import 'package:bluefish/network/api_config.dart';
 import 'package:bluefish/router/app_routes.dart';
 import 'package:bluefish/viewModels/current_user_profile_view_model.dart';
 import 'package:flutter/foundation.dart';
@@ -72,7 +73,7 @@ class _LoginPageViewState extends State<LoginPageView> {
   double _loadingProgress = 0;
   bool _isPageLoading = true;
   bool _isSyncingCookies = false;
-  String _statusText = '在网页中完成登录后，应用会自动尝试同步 Cookie。';
+  String _statusText = '在网页中完成登录后，应用会自动尝试同步登录状态。';
   DateTime? _lastAutoSyncAt;
   DateTime? _lastLandingInterceptionAt;
   bool _isInterceptAutoSyncScheduled = false;
@@ -129,11 +130,11 @@ class _LoginPageViewState extends State<LoginPageView> {
       if (cookieJar.isEmpty) {
         _updateStatus(
           autoTriggered
-              ? '还没有检测到可用 Cookie，登录完成后会继续自动检测。'
-              : '当前还没有读取到任何 Cookie。',
+              ? '还没有检测到可用登录状态，登录完成后会继续自动检测。'
+              : '当前还没有读取到任何已登录状态',
         );
         if (!autoTriggered && mounted) {
-          _showMessage('当前还没有读取到任何 Cookie。');
+          _showMessage('当前还没有读取到任何登录状态。');
         }
         return;
       }
@@ -142,7 +143,7 @@ class _LoginPageViewState extends State<LoginPageView> {
           !cookieJar.containsCookieNamed('u') &&
           !cookieJar.containsCookieNamed('us') &&
           !cookieJar.containsCookieNamed('_HUPUSSOID')) {
-        _updateStatus('已读取到 Cookie，等待登录态稳定后继续检测。');
+        _updateStatus('已读取到登录，等待登录态稳定后继续检测。');
         return;
       }
 
@@ -151,10 +152,10 @@ class _LoginPageViewState extends State<LoginPageView> {
         _updateStatus(
           autoTriggered
               ? '已检测到网页登录痕迹，但应用会话校验尚未通过。'
-              : 'Cookie 已读取，但应用会话校验未通过，请确认已经登录成功。',
+              : '已读取，但应用会话校验未通过，请确认已经登录成功。',
         );
         if (!autoTriggered && mounted) {
-          _showMessage('Cookie 已读取，但应用会话校验未通过，请确认已经登录成功。');
+          _showMessage('已读取，但应用会话校验未通过，请确认已经登录成功。');
         }
         return;
       }
@@ -425,8 +426,8 @@ class _LoginPageViewState extends State<LoginPageView> {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final loginGuideText = _useManualSyncAfterLoginOnWindows
-        ? 'Windows 端会从打开登录页开始持续累计这期间拿到的全部 Cookie；检测到登录成功跳转后会自动同步并校验，若失败仍可手动点击“同步登录状态”。'
-        : '打开虎扑登录页后，应用会保存 WebView 中返回的全部 Cookie，再自动校验登录是否生效。';
+        ? '检测到登录成功跳转后会自动同步并校验，若失败仍可手动点击“同步登录状态”。'
+        : '打开虎扑登录页后，自动校验登录是否生效。';
 
     if (!_isSupportedPlatform) {
       return Scaffold(
@@ -556,6 +557,7 @@ class _LoginPageViewState extends State<LoginPageView> {
                         mediaPlaybackRequiresUserGesture: false,
                         allowsBackForwardNavigationGestures: true,
                         thirdPartyCookiesEnabled: true,
+                        userAgent: ApiConfig.userAgent,
                       ),
                       onWebViewCreated: (controller) {
                         _webViewController = controller;

@@ -38,6 +38,8 @@ class PrivateMessageListViewModel extends ChangeNotifier {
   int _nextPage = 1;
   int get nextPage => _nextPage;
 
+  int _requestGeneration = 0;
+
   List<PrivateMessagePeek> get messagePeeks =>
       _data?.messagePeeks ?? const <PrivateMessagePeek>[];
 
@@ -65,7 +67,18 @@ class PrivateMessageListViewModel extends ChangeNotifier {
     await refresh();
   }
 
+  void clearState() {
+    _requestGeneration += 1;
+    _data = null;
+    _isLoading = false;
+    _errorMessage = null;
+    _isLastPage = false;
+    _nextPage = 1;
+    notifyListeners();
+  }
+
   Future<void> _fetchPage({required int pageNum, required bool reset}) async {
+    final requestGeneration = _requestGeneration;
     _isLoading = true;
     if (reset) {
       _errorMessage = null;
@@ -78,6 +91,9 @@ class PrivateMessageListViewModel extends ChangeNotifier {
         pageNum: pageNum,
         pageSize: pageSize,
       );
+      if (requestGeneration != _requestGeneration) {
+        return;
+      }
 
       final mergedMessagePeeks = reset
           ? result.messagePeeks
@@ -96,12 +112,17 @@ class PrivateMessageListViewModel extends ChangeNotifier {
       _errorMessage = null;
       _successfulRequestCount += 1;
     } catch (error, stackTrace) {
+      if (requestGeneration != _requestGeneration) {
+        return;
+      }
       _errorMessage = reset ? '消息列表加载失败，请稍后重试。' : '加载更多失败，请稍后重试。';
       debugPrint('Failed to fetch private message list: $error');
       debugPrintStack(stackTrace: stackTrace);
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (requestGeneration == _requestGeneration) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
   }
 

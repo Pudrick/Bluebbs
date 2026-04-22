@@ -914,6 +914,15 @@ class _FeatureCard extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final accentColors = item.tone.resolve(colorScheme);
+    final hasStatus = item.statusLabel != null;
+    final iconContainerSize = hasStatus ? 44.0 : 48.0;
+    final iconSize = hasStatus ? 22.0 : 24.0;
+    final iconBorderRadius = hasStatus ? 14.0 : 16.0;
+    final titleStyle =
+        (hasStatus ? textTheme.titleSmall : textTheme.titleMedium)?.copyWith(
+          color: colorScheme.onSurface,
+          fontWeight: FontWeight.w800,
+        );
 
     return Material(
       key: ValueKey('me-feature-${item.key}'),
@@ -933,49 +942,46 @@ class _FeatureCard extends StatelessWidget {
             height: 124,
             child: Stack(
               children: [
-                if (item.statusLabel != null)
-                  Positioned(
-                    top: 12,
-                    right: 12,
-                    child: _FeatureStatusChip(label: item.statusLabel!),
-                  ),
-                Center(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 14,
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 48,
-                          height: 48,
-                          decoration: BoxDecoration(
-                            color: accentColors.background,
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          child: Icon(
-                            item.icon,
-                            color: accentColors.foreground,
-                            size: 24,
-                          ),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(12, hasStatus ? 34 : 14, 12, 14),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        key: ValueKey('me-feature-icon-${item.key}'),
+                        width: iconContainerSize,
+                        height: iconContainerSize,
+                        decoration: BoxDecoration(
+                          color: accentColors.background,
+                          borderRadius: BorderRadius.circular(iconBorderRadius),
                         ),
-                        const SizedBox(height: 12),
-                        Text(
-                          item.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                          style: textTheme.titleMedium?.copyWith(
-                            color: colorScheme.onSurface,
-                            fontWeight: FontWeight.w800,
-                          ),
+                        child: Icon(
+                          item.icon,
+                          color: accentColors.foreground,
+                          size: iconSize,
                         ),
-                      ],
-                    ),
+                      ),
+                      SizedBox(height: hasStatus ? 10 : 12),
+                      Text(
+                        item.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: titleStyle,
+                      ),
+                    ],
                   ),
                 ),
+                if (hasStatus)
+                  Positioned(
+                    top: 10,
+                    right: 10,
+                    child: _FeatureStatusChip(
+                      key: ValueKey('me-feature-status-${item.key}'),
+                      label: item.statusLabel!,
+                      compact: true,
+                    ),
+                  ),
               ],
             ),
           ),
@@ -987,25 +993,37 @@ class _FeatureCard extends StatelessWidget {
 
 class _FeatureStatusChip extends StatelessWidget {
   final String label;
+  final bool compact;
 
-  const _FeatureStatusChip({required this.label});
+  const _FeatureStatusChip({
+    super.key,
+    required this.label,
+    this.compact = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 8 : 10,
+        vertical: compact ? 4 : 6,
+      ),
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(999),
       ),
       child: Text(
         label,
-        style: Theme.of(context).textTheme.labelMedium?.copyWith(
-          color: colorScheme.onSurfaceVariant,
-          fontWeight: FontWeight.w700,
-        ),
+        style:
+            (compact
+                    ? Theme.of(context).textTheme.labelSmall
+                    : Theme.of(context).textTheme.labelMedium)
+                ?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w700,
+                ),
       ),
     );
   }
