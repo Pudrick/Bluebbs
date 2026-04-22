@@ -45,6 +45,8 @@ class AppSettingsStore {
   static const String _videoSaveDirectoryPathKey =
       'settings.video_save_directory_path';
   static const String _apiVersionOverrideKey = 'settings.api_version_override';
+  static const String _customEmotionConfigFilePathKey =
+      'settings.custom_emotion_config_file_path';
   static const double _legacyImageShrinkReferenceWidthDp = 500;
 
   SharedPreferences? _prefs;
@@ -122,6 +124,9 @@ class AppSettingsStore {
       imageSaveDirectoryPath: prefs.getString(_imageSaveDirectoryPathKey),
       videoSaveDirectoryPath: prefs.getString(_videoSaveDirectoryPathKey),
       apiVersionOverride: prefs.getString(_apiVersionOverrideKey),
+      customEmotionConfigFilePath: prefs.getString(
+        _customEmotionConfigFilePathKey,
+      ),
     );
   }
 
@@ -219,6 +224,14 @@ class AppSettingsStore {
         settings.apiVersionOverride!,
       );
     }
+    if (settings.customEmotionConfigFilePath == null) {
+      await prefs.remove(_customEmotionConfigFilePathKey);
+    } else {
+      await prefs.setString(
+        _customEmotionConfigFilePathKey,
+        settings.customEmotionConfigFilePath!,
+      );
+    }
   }
 
   Future<void> reset() async {
@@ -249,6 +262,7 @@ class AppSettingsStore {
     await prefs.remove(_imageSaveDirectoryPathKey);
     await prefs.remove(_videoSaveDirectoryPathKey);
     await prefs.remove(_apiVersionOverrideKey);
+    await prefs.remove(_customEmotionConfigFilePathKey);
   }
 
   double? _loadLegacyImageShrinkTriggerWidthFactor(SharedPreferences prefs) {

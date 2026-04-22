@@ -100,6 +100,7 @@ class AppSettings {
     imageSaveDirectoryPath: null,
     videoSaveDirectoryPath: null,
     apiVersionOverride: null,
+    customEmotionConfigFilePath: null,
   );
 
   final AppThemePreference themePreference;
@@ -125,6 +126,7 @@ class AppSettings {
   final String? imageSaveDirectoryPath;
   final String? videoSaveDirectoryPath;
   final String? apiVersionOverride;
+  final String? customEmotionConfigFilePath;
 
   const AppSettings._({
     required this.themePreference,
@@ -150,6 +152,7 @@ class AppSettings {
     required this.imageSaveDirectoryPath,
     required this.videoSaveDirectoryPath,
     required this.apiVersionOverride,
+    required this.customEmotionConfigFilePath,
   });
 
   factory AppSettings({
@@ -182,6 +185,7 @@ class AppSettings {
     String? imageSaveDirectoryPath,
     String? videoSaveDirectoryPath,
     String? apiVersionOverride,
+    String? customEmotionConfigFilePath,
   }) {
     final normalizedTrigger = normalizeImageShrinkTriggerWidthFactor(
       imageShrinkTriggerWidthFactor,
@@ -228,6 +232,9 @@ class AppSettings {
       imageSaveDirectoryPath: _normalizeDirectoryPath(imageSaveDirectoryPath),
       videoSaveDirectoryPath: _normalizeDirectoryPath(videoSaveDirectoryPath),
       apiVersionOverride: _normalizeApiVersionOverride(apiVersionOverride),
+      customEmotionConfigFilePath: _normalizeFilePath(
+        customEmotionConfigFilePath,
+      ),
     );
   }
 
@@ -259,6 +266,7 @@ class AppSettings {
     Object? imageSaveDirectoryPath = _unset,
     Object? videoSaveDirectoryPath = _unset,
     Object? apiVersionOverride = _unset,
+    Object? customEmotionConfigFilePath = _unset,
   }) {
     return AppSettings(
       themePreference: themePreference ?? this.themePreference,
@@ -305,6 +313,10 @@ class AppSettings {
       apiVersionOverride: identical(apiVersionOverride, _unset)
           ? this.apiVersionOverride
           : apiVersionOverride as String?,
+      customEmotionConfigFilePath:
+          identical(customEmotionConfigFilePath, _unset)
+          ? this.customEmotionConfigFilePath
+          : customEmotionConfigFilePath as String?,
     );
   }
 
@@ -406,6 +418,14 @@ class AppSettings {
     return normalizedValue;
   }
 
+  static String? _normalizeFilePath(String? value) {
+    final normalizedValue = value?.trim();
+    if (normalizedValue == null || normalizedValue.isEmpty) {
+      return null;
+    }
+    return normalizedValue;
+  }
+
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) {
@@ -439,7 +459,8 @@ class AppSettings {
         other.showPrivateMessageUnreadBadge == showPrivateMessageUnreadBadge &&
         other.imageSaveDirectoryPath == imageSaveDirectoryPath &&
         other.videoSaveDirectoryPath == videoSaveDirectoryPath &&
-        other.apiVersionOverride == apiVersionOverride;
+        other.apiVersionOverride == apiVersionOverride &&
+        other.customEmotionConfigFilePath == customEmotionConfigFilePath;
   }
 
   @override
@@ -467,5 +488,6 @@ class AppSettings {
     imageSaveDirectoryPath,
     videoSaveDirectoryPath,
     apiVersionOverride,
+    customEmotionConfigFilePath,
   ]);
 }

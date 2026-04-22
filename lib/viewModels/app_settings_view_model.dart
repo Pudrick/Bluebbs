@@ -235,6 +235,16 @@ class AppSettingsViewModel extends ChangeNotifier {
     );
   }
 
+  Future<void> updateCustomEmotionConfigFilePath(
+    String? customEmotionConfigFilePath,
+  ) {
+    return _applyAndPersist(
+      _settings.copyWith(
+        customEmotionConfigFilePath: customEmotionConfigFilePath,
+      ),
+    );
+  }
+
   Future<int> clearReplyLocateCacheBefore(DateTime cutoff) {
     return _replyPageLocatorCacheService.clearBefore(cutoff);
   }

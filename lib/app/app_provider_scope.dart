@@ -33,9 +33,11 @@ import 'package:bluefish/services/user_home/user_home_service.dart';
 import 'package:bluefish/services/vote/vote_service.dart';
 import 'package:bluefish/userdata/thread_recommend_status_store.dart';
 import 'package:bluefish/viewModels/app_settings_view_model.dart';
+import 'package:bluefish/viewModels/composer_emotion_catalog_controller.dart';
 import 'package:bluefish/viewModels/current_user_profile_view_model.dart';
 import 'package:bluefish/viewModels/unread_message_badge_view_model.dart';
 import 'package:flutter/widgets.dart';
+import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 
 class AppProviderScope extends StatelessWidget {
@@ -61,6 +63,7 @@ class AppProviderScope extends StatelessWidget {
           value: appSession.authSessionManager,
         ),
         Provider<AppHttpClient>.value(value: appSession.httpClient),
+        Provider<http.Client>.value(value: appSession.httpClient),
         Provider<AppDatabase>.value(value: appServices.appDatabase),
         Provider<ReplyLightActionService>.value(
           value: appServices.replyLightActionService,
@@ -129,6 +132,20 @@ class AppProviderScope extends StatelessWidget {
         ),
         ChangeNotifierProvider<AppSettingsViewModel>.value(
           value: settingsViewModel,
+        ),
+        ChangeNotifierProxyProvider<
+          AppSettingsViewModel,
+          ComposerEmotionCatalogController
+        >(
+          create: (_) => ComposerEmotionCatalogController(),
+          update: (_, settingsViewModel, controller) {
+            final resolvedController =
+                controller ?? ComposerEmotionCatalogController();
+            unawaited(
+              resolvedController.bindSettingsViewModel(settingsViewModel),
+            );
+            return resolvedController;
+          },
         ),
         ChangeNotifierProvider<CurrentUserProfileViewModel>(
           create: (context) {

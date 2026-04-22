@@ -1,8 +1,12 @@
 import 'package:bluefish/network/api_config.dart';
 import 'package:bluefish/models/app_settings.dart';
+import 'package:bluefish/models/composer/composer_emotion_catalog.dart';
+import 'package:bluefish/services/composer/emotion_config_update_service.dart';
 import 'package:bluefish/services/thread/reply_page_locator_log_sink.dart';
 import 'package:bluefish/viewModels/app_settings_view_model.dart';
+import 'package:bluefish/viewModels/composer_emotion_catalog_controller.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 
 String _formatVideoUploadConfigRefreshIntervalHours(int hours) {
@@ -15,6 +19,27 @@ String _formatVideoUploadConfigRefreshIntervalHours(int hours) {
 
 class AdvancedSettingsPage extends StatelessWidget {
   const AdvancedSettingsPage({super.key});
+
+  Uri? _resolveRemoteEmotionConfigUri() {
+    // TODO: 将此处的占位链接改为实际业务链接。
+    const configuredUrl = '';
+    final normalizedUrl = configuredUrl.trim();
+    if (normalizedUrl.isEmpty) {
+      return null;
+    }
+
+    return Uri.tryParse(normalizedUrl);
+  }
+
+  ComposerEmotionCatalogController? _maybeReadEmotionController(
+    BuildContext context,
+  ) {
+    try {
+      return context.watch<ComposerEmotionCatalogController>();
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
 
   Future<void> _clearReplyLocateCacheBeforeDate(
     BuildContext context,
@@ -129,11 +154,201 @@ class AdvancedSettingsPage extends StatelessWidget {
     await settingsViewModel.updateApiVersionOverride(submittedValue);
   }
 
+  Future<void> _clearEmotionCache(
+    BuildContext context,
+    ComposerEmotionCatalogController? emotionController,
+  ) async {
+    if (emotionController == null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('表情缓存服务暂不可用。')));
+      return;
+    }
+
+    final shouldClear = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('清除表情缓存'),
+          content: const Text('将移除已缓存的表情图片，下次打开表情面板时会重新加载。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('清除'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (shouldClear != true || !context.mounted) {
+      return;
+    }
+
+    await emotionController.clearCache();
+    if (!context.mounted) {
+      return;
+    }
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('已清除表情缓存。')));
+  }
+
+  Future<void> _openCustomEmotionConfigDialog(
+    BuildContext context,
+    AppSettingsViewModel settingsViewModel,
+    ComposerEmotionCatalogController? emotionController,
+  ) async {
+    final submittedValue = await showDialog<String?>(
+      context: context,
+      builder: (dialogContext) {
+        return _EmotionConfigFileDialog(
+          initialValue: settingsViewModel.settings.customEmotionConfigFilePath,
+        );
+      },
+    );
+
+    if (submittedValue == null) {
+      return;
+    }
+
+    try {
+      if (emotionController != null) {
+        await emotionController.updateCustomConfigFilePath(submittedValue);
+      } else {
+        await settingsViewModel.updateCustomEmotionConfigFilePath(
+          submittedValue,
+        );
+      }
+    } on ComposerEmotionCatalogException catch (error) {
+      if (!context.mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(error.message)));
+      return;
+    }
+
+    if (!context.mounted) {
+      return;
+    }
+
+    final normalizedValue = submittedValue.trim();
+    final message = normalizedValue.isEmpty ? '已恢复内置表情配置。' : '已更新表情配置文件。';
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _updateEmotionConfigFromRemote(
+    BuildContext context,
+    AppSettingsViewModel settingsViewModel,
+    ComposerEmotionCatalogController? emotionController,
+  ) async {
+    final currentConfigFilePath = settingsViewModel
+        .settings
+        .customEmotionConfigFilePath
+        ?.trim();
+    if (currentConfigFilePath == null || currentConfigFilePath.isEmpty) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('请先设置自定义表情配置文件路径。')));
+      return;
+    }
+
+    final remoteUri = _resolveRemoteEmotionConfigUri();
+    if (remoteUri == null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('远程表情配置链接尚未配置。')));
+      return;
+    }
+
+    final shouldUpdate = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('更新表情配置文件'),
+          content: Text('将从远程地址下载最新表情配置 JSON，并覆盖当前配置文件：$currentConfigFilePath'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('更新'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (shouldUpdate != true || !context.mounted) {
+      return;
+    }
+
+    final updateService = EmotionConfigUpdateService(
+      client: context.read<http.Client>(),
+    );
+
+    try {
+      await updateService.updateFromRemote(
+        remoteUri: remoteUri,
+        currentConfigFilePath: currentConfigFilePath,
+      );
+      if (emotionController != null) {
+        await emotionController.updateCustomConfigFilePath(
+          currentConfigFilePath,
+        );
+      } else {
+        await settingsViewModel.updateCustomEmotionConfigFilePath(
+          currentConfigFilePath,
+        );
+      }
+    } on EmotionConfigUpdateException catch (error) {
+      if (!context.mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(error.message)));
+      return;
+    } on ComposerEmotionCatalogException catch (error) {
+      if (!context.mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(error.message)));
+      return;
+    }
+
+    if (!context.mounted) {
+      return;
+    }
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('已更新表情配置文件。')));
+  }
+
   @override
   Widget build(BuildContext context) {
     return Consumer<AppSettingsViewModel>(
       builder: (context, settingsViewModel, _) {
         final settings = settingsViewModel.settings;
+        final emotionController = _maybeReadEmotionController(context);
+        final emotionConfigSubtitle =
+            settings.customEmotionConfigFilePath == null
+            ? '当前使用内置配置：${ComposerEmotionCatalogController.defaultAssetPath}'
+            : '当前自定义配置：${settings.customEmotionConfigFilePath}';
 
         return Scaffold(
           appBar: AppBar(title: const Text('高级设置')),
@@ -185,6 +400,59 @@ class AdvancedSettingsPage extends StatelessWidget {
                   onTap: () {
                     _openApiVersionOverrideDialog(context, settingsViewModel);
                   },
+                ),
+              ),
+              const SizedBox(height: 12),
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.insert_drive_file_outlined),
+                      title: const Text('自定义表情配置文件'),
+                      subtitle: Text(
+                        emotionController?.errorMessage == null
+                            ? emotionConfigSubtitle
+                            : '$emotionConfigSubtitle\n${emotionController!.errorMessage!}',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () {
+                        _openCustomEmotionConfigDialog(
+                          context,
+                          settingsViewModel,
+                          emotionController,
+                        );
+                      },
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(Icons.download_rounded),
+                      title: const Text('更新表情配置文件'),
+                      subtitle: Text(
+                        settings.customEmotionConfigFilePath == null
+                            ? '请先设置自定义表情配置文件路径。'
+                            : '从远程 URL 下载 JSON，并覆盖当前配置文件。',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () {
+                        _updateEmotionConfigFromRemote(
+                          context,
+                          settingsViewModel,
+                          emotionController,
+                        );
+                      },
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(Icons.cleaning_services_outlined),
+                      title: const Text('清除表情缓存'),
+                      subtitle: const Text('删除已缓存的表情图片，后续打开表情面板时会重新下载。'),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () {
+                        _clearEmotionCache(context, emotionController);
+                      },
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: 12),
@@ -571,6 +839,81 @@ class _ApiVersionOverrideDialogState extends State<_ApiVersionOverrideDialog> {
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: const Text('保存'),
+        ),
+      ],
+    );
+  }
+}
+
+class _EmotionConfigFileDialog extends StatefulWidget {
+  final String? initialValue;
+
+  const _EmotionConfigFileDialog({this.initialValue});
+
+  @override
+  State<_EmotionConfigFileDialog> createState() =>
+      _EmotionConfigFileDialogState();
+}
+
+class _EmotionConfigFileDialogState extends State<_EmotionConfigFileDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialValue ?? '');
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('自定义表情配置文件'),
+      content: SingleChildScrollView(
+        child: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '请输入一个 JSON 文件路径，格式可参考 ${ComposerEmotionCatalogController.defaultAssetPath}。留空后会恢复内置表情配置。',
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const ValueKey(
+                  'advanced-settings-emotion-config-path-field',
+                ),
+                controller: _controller,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'JSON 文件路径',
+                  hintText: r'C:\Users\Example\emotion-config.json',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(''),
+          child: const Text('使用内置配置'),
         ),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(_controller.text),
