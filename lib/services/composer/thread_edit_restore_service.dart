@@ -31,15 +31,14 @@ class ThreadEditRestoreService {
     final preferredHtml = postData.htmlV3.trim().isNotEmpty
         ? postData.htmlV3
         : postData.content;
-    if (preferredHtml.trim().isEmpty) {
+    if (preferredHtml.trim().isEmpty && postData.jsonV3.isEmpty) {
       throw const ThreadEditRestoreException('编辑页缺少正文内容，暂时无法恢复。');
     }
 
     final voteData = _extractVoteData(postData);
-    final restoreContext = _RestoreProcessingContext();
-    final transformed = _restoreHtmlToDelta(
-      preferredHtml,
-      context: restoreContext,
+    final transformed = _restorePrimaryBodyToDelta(
+      postData,
+      fallbackHtml: preferredHtml,
     );
     final deltaJson = _patchVoteEmbedData(
       _ensureTrailingNewline(transformed.deltaJson),
@@ -60,6 +59,569 @@ class ThreadEditRestoreService {
         visibleRange: postData.visibleRange,
         tagIdList: _normalizeTagIdList(postData.tagList),
       ),
+    );
+  }
+
+  _DeltaTransformResult _restorePrimaryBodyToDelta(
+    ThreadEditPostData postData, {
+    required String fallbackHtml,
+  }) {
+    if (fallbackHtml.trim().isNotEmpty) {
+      final restoredFromHtml = _restoreHtmlToDelta(
+        fallbackHtml,
+        context: _RestoreProcessingContext(),
+      );
+      if (restoredFromHtml.deltaJson.isNotEmpty) {
+        return restoredFromHtml;
+      }
+    }
+
+    final restoredFromJsonV3 = _restoreJsonV3ToDelta(
+      postData.jsonV3,
+      context: _RestoreProcessingContext(),
+    );
+    if (restoredFromJsonV3 != null) {
+      return restoredFromJsonV3;
+    }
+    if (fallbackHtml.trim().isEmpty) {
+      throw const ThreadEditRestoreException('编辑页缺少可恢复的正文结构，暂时无法恢复。');
+    }
+    return _restoreHtmlToDelta(
+      fallbackHtml,
+      context: _RestoreProcessingContext(),
+    );
+  }
+
+  _DeltaTransformResult? _restoreJsonV3ToDelta(
+    Map<String, dynamic> jsonV3, {
+    required _RestoreProcessingContext context,
+  }) {
+    if (jsonV3.isEmpty) {
+      return null;
+    }
+    if (jsonV3['type']?.toString().trim() != 'doc') {
+      return null;
+    }
+
+    final content = jsonV3['content'];
+    if (content is! List || content.isEmpty) {
+      return null;
+    }
+
+    return _restoreJsonV3BlockNodes(content, context: context);
+  }
+
+  _DeltaTransformResult? _restoreJsonV3BlockNodes(
+    List<dynamic> nodes, {
+    required _RestoreProcessingContext context,
+  }) {
+    final output = <Map<String, dynamic>>[];
+    final attachments = <ComposerAttachment>[];
+
+    for (final rawNode in nodes) {
+      if (rawNode is! Map) {
+        return null;
+      }
+
+      final transformed = _restoreJsonV3BlockNode(
+        Map<String, dynamic>.from(rawNode),
+        context: context,
+      );
+      if (transformed == null) {
+        return null;
+      }
+
+      output.addAll(transformed.deltaJson);
+      attachments.addAll(transformed.attachments);
+    }
+
+    return _DeltaTransformResult(
+      deltaJson: _ensureBlockEmbedsStandalone(output),
+      attachments: attachments,
+    );
+  }
+
+  _DeltaTransformResult? _restoreJsonV3BlockNode(
+    Map<String, dynamic> node, {
+    required _RestoreProcessingContext context,
+  }) {
+    final type = node['type']?.toString().trim() ?? '';
+    switch (type) {
+      case 'paragraph':
+        return _restoreJsonV3ParagraphNode(node);
+      case 'heading':
+        return _restoreJsonV3HeadingNode(node);
+      case 'image':
+        return _restoreJsonV3ImageNode(node, context: context);
+      case 'video':
+        return _restoreJsonV3VideoNode(node, context: context);
+      case 'vote':
+        return _restoreJsonV3VoteNode(node, context: context);
+      case 'hr':
+        return _restoreJsonV3DividerNode(context: context);
+      case 'cardLink':
+        return _restoreJsonV3CardLinkNode(node, context: context);
+      case 'details':
+        return _restoreJsonV3DetailsNode(node, context: context);
+      case 'ol':
+        return _restoreJsonV3ListNode(
+          node,
+          context: context,
+          listType: 'ordered',
+          indent: 0,
+        );
+      case 'ul':
+        return _restoreJsonV3ListNode(
+          node,
+          context: context,
+          listType: 'bullet',
+          indent: 0,
+        );
+      case 'link':
+        return _restoreJsonV3StandaloneLinkNode(node);
+      default:
+        return null;
+    }
+  }
+
+  _DeltaTransformResult? _restoreJsonV3ParagraphNode(
+    Map<String, dynamic> node,
+  ) {
+    final inlineContent = node['content'];
+    if (inlineContent != null && inlineContent is! List) {
+      return null;
+    }
+
+    final inlineOperations = _restoreJsonV3InlineNodes(
+      (inlineContent as List?) ?? const <dynamic>[],
+    );
+    if (inlineOperations == null) {
+      return null;
+    }
+
+    final lineAttributes = _restoreJsonV3ParagraphLineAttributes(node);
+    return _DeltaTransformResult(
+      deltaJson: <Map<String, dynamic>>[
+        ...inlineOperations,
+        <String, dynamic>{
+          'insert': '\n',
+          if (lineAttributes != null) 'attributes': lineAttributes,
+        },
+      ],
+      attachments: const <ComposerAttachment>[],
+    );
+  }
+
+  _DeltaTransformResult? _restoreJsonV3HeadingNode(Map<String, dynamic> node) {
+    final attrs = _asMap(node['attrs']);
+    final level = parseInt(attrs['level']);
+    if (level < 1 || level > 6) {
+      return null;
+    }
+
+    final paragraphResult = _restoreJsonV3ParagraphNode(node);
+    if (paragraphResult == null || paragraphResult.deltaJson.isEmpty) {
+      return null;
+    }
+
+    final output = paragraphResult.deltaJson
+        .map(_normalizeOperation)
+        .toList(growable: false);
+    final trailing = Map<String, dynamic>.from(output.removeLast());
+    final existingAttributes = _asMap(trailing['attributes']);
+    trailing['attributes'] = <String, dynamic>{
+      ...existingAttributes,
+      'header': level,
+    };
+
+    return _DeltaTransformResult(
+      deltaJson: <Map<String, dynamic>>[...output, trailing],
+      attachments: paragraphResult.attachments,
+    );
+  }
+
+  _DeltaTransformResult? _restoreJsonV3ImageNode(
+    Map<String, dynamic> node, {
+    required _RestoreProcessingContext context,
+  }) {
+    final attrs = _asMap(node['attrs']);
+    return _buildEmbedTransformFromPayload(<String, dynamic>{
+      'type': 'image',
+      'src': attrs['src'],
+    }, context: context);
+  }
+
+  _DeltaTransformResult? _restoreJsonV3VideoNode(
+    Map<String, dynamic> node, {
+    required _RestoreProcessingContext context,
+  }) {
+    final attrs = _asMap(node['attrs']);
+    return _buildEmbedTransformFromPayload(<String, dynamic>{
+      'type': 'video',
+      'src': attrs['src'],
+      'poster': attrs['poster'],
+    }, context: context);
+  }
+
+  _DeltaTransformResult? _restoreJsonV3VoteNode(
+    Map<String, dynamic> node, {
+    required _RestoreProcessingContext context,
+  }) {
+    return _buildEmbedTransformFromPayload(<String, dynamic>{
+      'type': 'vote',
+      'payload': _asMap(node['attrs']),
+    }, context: context);
+  }
+
+  _DeltaTransformResult? _restoreJsonV3DividerNode({
+    required _RestoreProcessingContext context,
+  }) {
+    return _buildEmbedTransformFromPayload(<String, dynamic>{
+      'type': 'divider',
+    }, context: context);
+  }
+
+  _DeltaTransformResult? _restoreJsonV3CardLinkNode(
+    Map<String, dynamic> node, {
+    required _RestoreProcessingContext context,
+  }) {
+    final attrs = _asMap(node['attrs']);
+    return _buildEmbedTransformFromPayload(<String, dynamic>{
+      'type': 'cardLink',
+      'href': attrs['href'],
+      'title': attrs['title'],
+      'target': attrs['target'],
+    }, context: context);
+  }
+
+  _DeltaTransformResult? _restoreJsonV3DetailsNode(
+    Map<String, dynamic> node, {
+    required _RestoreProcessingContext context,
+  }) {
+    final attrs = _asMap(node['attrs']);
+    final rawContent = node['content'];
+    if (rawContent != null && rawContent is! List) {
+      return null;
+    }
+
+    final bodyResult = rawContent is List && rawContent.isNotEmpty
+        ? _restoreJsonV3BlockNodes(rawContent, context: context)
+        : const _DeltaTransformResult(
+            deltaJson: <Map<String, dynamic>>[
+              <String, dynamic>{'insert': '\n'},
+            ],
+            attachments: <ComposerAttachment>[],
+          );
+    if (bodyResult == null) {
+      return null;
+    }
+
+    return _DeltaTransformResult(
+      deltaJson: <Map<String, dynamic>>[
+        _buildEmbedOperation(
+          BluefishDetailsEmbedData(
+            summary: parseString(attrs['summary'], fallback: '补充说明'),
+            bodyDeltaJson: _ensureTrailingNewline(bodyResult.deltaJson),
+            initiallyExpanded: parseBool(attrs['open']),
+          ),
+        ),
+      ],
+      attachments: bodyResult.attachments,
+    );
+  }
+
+  _DeltaTransformResult? _restoreJsonV3ListNode(
+    Map<String, dynamic> node, {
+    required _RestoreProcessingContext context,
+    required String listType,
+    required int indent,
+  }) {
+    final content = node['content'];
+    if (content is! List) {
+      return null;
+    }
+
+    final output = <Map<String, dynamic>>[];
+    final attachments = <ComposerAttachment>[];
+
+    for (final rawItem in content) {
+      if (rawItem is! Map) {
+        return null;
+      }
+      final item = Map<String, dynamic>.from(rawItem);
+      if (item['type']?.toString().trim() != 'li') {
+        return null;
+      }
+
+      final transformed = _restoreJsonV3ListItemNode(
+        item,
+        context: context,
+        listType: listType,
+        indent: indent,
+      );
+      if (transformed == null) {
+        return null;
+      }
+
+      output.addAll(transformed.deltaJson);
+      attachments.addAll(transformed.attachments);
+    }
+
+    return _DeltaTransformResult(deltaJson: output, attachments: attachments);
+  }
+
+  _DeltaTransformResult? _restoreJsonV3ListItemNode(
+    Map<String, dynamic> node, {
+    required _RestoreProcessingContext context,
+    required String listType,
+    required int indent,
+  }) {
+    final content = node['content'];
+    if (content is! List) {
+      return null;
+    }
+
+    final output = <Map<String, dynamic>>[];
+    final attachments = <ComposerAttachment>[];
+    var emittedListLine = false;
+
+    for (final rawChild in content) {
+      if (rawChild is! Map) {
+        return null;
+      }
+
+      final child = Map<String, dynamic>.from(rawChild);
+      final type = child['type']?.toString().trim() ?? '';
+      switch (type) {
+        case 'paragraph':
+          final paragraphResult = _restoreJsonV3ParagraphNode(child);
+          if (paragraphResult == null) {
+            return null;
+          }
+          output.addAll(
+            _applyListAttributesToNewlines(
+              paragraphResult.deltaJson,
+              listType: listType,
+              indent: indent,
+            ),
+          );
+          attachments.addAll(paragraphResult.attachments);
+          emittedListLine = true;
+          continue;
+        case 'ol':
+          final nested = _restoreJsonV3ListNode(
+            child,
+            context: context,
+            listType: 'ordered',
+            indent: indent + 1,
+          );
+          if (nested == null) {
+            return null;
+          }
+          output.addAll(nested.deltaJson);
+          attachments.addAll(nested.attachments);
+          continue;
+        case 'ul':
+          final nested = _restoreJsonV3ListNode(
+            child,
+            context: context,
+            listType: 'bullet',
+            indent: indent + 1,
+          );
+          if (nested == null) {
+            return null;
+          }
+          output.addAll(nested.deltaJson);
+          attachments.addAll(nested.attachments);
+          continue;
+        default:
+          return null;
+      }
+    }
+
+    if (!emittedListLine) {
+      output.add(<String, dynamic>{
+        'insert': '\n',
+        'attributes': <String, dynamic>{
+          'list': listType,
+          if (indent > 0) 'indent': indent,
+        },
+      });
+    }
+
+    return _DeltaTransformResult(deltaJson: output, attachments: attachments);
+  }
+
+  _DeltaTransformResult? _restoreJsonV3StandaloneLinkNode(
+    Map<String, dynamic> node,
+  ) {
+    final inlineOperations = _restoreJsonV3InlineNodes(<dynamic>[node]);
+    if (inlineOperations == null) {
+      return null;
+    }
+
+    return _DeltaTransformResult(
+      deltaJson: <Map<String, dynamic>>[
+        ...inlineOperations,
+        const <String, dynamic>{'insert': '\n'},
+      ],
+      attachments: const <ComposerAttachment>[],
+    );
+  }
+
+  List<Map<String, dynamic>>? _restoreJsonV3InlineNodes(List<dynamic> nodes) {
+    final output = <Map<String, dynamic>>[];
+    for (final rawNode in nodes) {
+      if (rawNode is! Map) {
+        return null;
+      }
+
+      final node = Map<String, dynamic>.from(rawNode);
+      final type = node['type']?.toString().trim() ?? '';
+      switch (type) {
+        case 'text':
+          final text = node['text']?.toString() ?? '';
+          if (text.isEmpty) {
+            continue;
+          }
+          final rawMarks = node['marks'];
+          final attributes = _restoreJsonV3InlineAttributes(rawMarks);
+          final hasInvalidMarks = rawMarks != null && rawMarks is! List;
+          final hasUnsupportedMarks =
+              rawMarks is List && rawMarks.isNotEmpty && attributes == null;
+          if (hasInvalidMarks || hasUnsupportedMarks) {
+            return null;
+          }
+          output.add(<String, dynamic>{
+            'insert': text,
+            if (attributes != null && attributes.isNotEmpty)
+              'attributes': attributes,
+          });
+          continue;
+        case 'hardBreak':
+          output.add(const <String, dynamic>{'insert': '\n'});
+          continue;
+        case 'link':
+          final attrs = _asMap(node['attrs']);
+          final href = _normalizeOptionalString(attrs['href']);
+          final title = parseString(
+            attrs['title'],
+            fallback: href ?? '',
+          ).trim();
+          if (href == null || href.isEmpty || title.isEmpty) {
+            return null;
+          }
+          output.add(<String, dynamic>{
+            'insert': title,
+            'attributes': <String, dynamic>{'link': href},
+          });
+          continue;
+        default:
+          return null;
+      }
+    }
+    return output;
+  }
+
+  Map<String, dynamic>? _restoreJsonV3InlineAttributes(Object? rawMarks) {
+    if (rawMarks == null) {
+      return null;
+    }
+    if (rawMarks is! List) {
+      return null;
+    }
+
+    final attributes = <String, dynamic>{};
+    for (final rawMark in rawMarks) {
+      if (rawMark is! Map) {
+        return null;
+      }
+
+      final mark = Map<String, dynamic>.from(rawMark);
+      final type = mark['type']?.toString().trim() ?? '';
+      switch (type) {
+        case 'bold':
+          attributes['bold'] = true;
+          continue;
+        case 'italic':
+          attributes['italic'] = true;
+          continue;
+        case 'underline':
+          attributes['underline'] = true;
+          continue;
+        case 'strike':
+          attributes['strike'] = true;
+          continue;
+        case 'textStyle':
+          final styleAttrs = _asMap(mark['attrs']);
+          final color = _normalizeOptionalString(styleAttrs['fontColor']);
+          final background = _normalizeOptionalString(
+            styleAttrs['backgroundColor'],
+          );
+          if (color != null) {
+            attributes['color'] = color;
+          }
+          if (background != null) {
+            attributes['background'] = background;
+          }
+          continue;
+        default:
+          return null;
+      }
+    }
+
+    return attributes.isEmpty ? null : attributes;
+  }
+
+  Map<String, dynamic>? _restoreJsonV3ParagraphLineAttributes(
+    Map<String, dynamic> node,
+  ) {
+    final attrs = _asMap(node['attrs']);
+    final textAlign = _normalizeOptionalString(attrs['textAlign']);
+    if (textAlign == null) {
+      return null;
+    }
+    return <String, dynamic>{'align': textAlign};
+  }
+
+  List<Map<String, dynamic>> _applyListAttributesToNewlines(
+    List<Map<String, dynamic>> deltaJson, {
+    required String listType,
+    required int indent,
+  }) {
+    return deltaJson
+        .map((operation) {
+          final normalized = _normalizeOperation(operation);
+          final insert = normalized['insert'];
+          if (insert is! String || !insert.contains('\n')) {
+            return normalized;
+          }
+
+          final attributes = _asMap(normalized['attributes']);
+          normalized['attributes'] = <String, dynamic>{
+            ...attributes,
+            'list': listType,
+            if (indent > 0) 'indent': indent,
+          };
+          return normalized;
+        })
+        .toList(growable: false);
+  }
+
+  _DeltaTransformResult? _buildEmbedTransformFromPayload(
+    Map<String, dynamic> payload, {
+    required _RestoreProcessingContext context,
+  }) {
+    final transform = _buildEmbedOperationFromPayload(
+      payload,
+      context: context,
+    );
+    if (transform == null) {
+      return null;
+    }
+    return _DeltaTransformResult(
+      deltaJson: <Map<String, dynamic>>[transform.operation],
+      attachments: transform.attachments,
     );
   }
 
