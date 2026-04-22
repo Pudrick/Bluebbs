@@ -99,7 +99,7 @@ class _LoginPageViewState extends State<LoginPageView> {
   bool get _shouldInterceptPostLoginLanding => _isSupportedPlatform;
 
   String? get _webViewUserAgent =>
-      _isWindowsPlatform ? ApiConfig.userAgent : null;
+      _isSupportedPlatform ? ApiConfig.userAgent : null;
 
   @override
   void initState() {
