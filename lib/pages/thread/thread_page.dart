@@ -2720,6 +2720,11 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
                         threadReportService: threadReportService,
                       );
                     },
+                    onEditTap: isViewingOwnMainThread
+                        ? () {
+                            context.pushEditThreadComposer(tid: viewModel.tid);
+                          }
+                        : null,
                     isOnlyOpMode: viewModel.isOnlyOp,
                     onRecommendTap: () {
                       unawaited(

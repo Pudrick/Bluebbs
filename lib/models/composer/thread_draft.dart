@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../internal_settings.dart';
 import 'composer_attachment.dart';
+import 'quill_embed_models.dart';
 import 'rich_text_composer_content.dart';
 
 enum ThreadPublishDestination { mainBoard, theater }
@@ -25,6 +26,26 @@ class ThreadPublishOptions {
     this.destination = ThreadPublishDestination.mainBoard,
     this.visibility = ThreadPublishVisibility.publicVisible,
   });
+
+  factory ThreadPublishOptions.fromServerState({
+    int? zoneId,
+    String? visibleRange,
+    String? tagIdList,
+  }) {
+    final normalizedTagIds = _normalizeTagIdList(tagIdList);
+    final destination =
+        zoneId == theaterZoneID || normalizedTagIds.contains('50771')
+        ? ThreadPublishDestination.theater
+        : ThreadPublishDestination.mainBoard;
+    final visibility = switch (visibleRange?.trim()) {
+      _selfOnlyVisibleRange => ThreadPublishVisibility.selfOnly,
+      _ => ThreadPublishVisibility.publicVisible,
+    };
+    return ThreadPublishOptions(
+      destination: destination,
+      visibility: visibility,
+    );
+  }
 
   int get zoneId => switch (destination) {
     ThreadPublishDestination.mainBoard => mainZoneID,
@@ -61,6 +82,19 @@ class ThreadPublishOptions {
       destination: destination ?? this.destination,
       visibility: visibility ?? this.visibility,
     );
+  }
+
+  static List<String> _normalizeTagIdList(String? rawValue) {
+    final normalized = rawValue?.trim();
+    if (normalized == null || normalized.isEmpty) {
+      return const <String>[];
+    }
+
+    return normalized
+        .split(',')
+        .map((segment) => segment.trim())
+        .where((segment) => segment.isNotEmpty)
+        .toList(growable: false);
   }
 }
 
@@ -131,6 +165,57 @@ class ThreadVoteDraft {
     );
   }
 
+  factory ThreadVoteDraft.normal() {
+    return const ThreadVoteDraft(
+      type: ThreadVoteType.normal,
+      title: '',
+      userOptionLimit: 1,
+      options: <ThreadVoteOptionDraft>[
+        ThreadVoteOptionDraft(),
+        ThreadVoteOptionDraft(),
+      ],
+    );
+  }
+
+  factory ThreadVoteDraft.fromEmbedData(BluefishVoteEmbedData embedData) {
+    final voteType = switch (embedData.type) {
+      BluefishVoteType.normal => ThreadVoteType.normal,
+      BluefishVoteType.image => ThreadVoteType.dualImage,
+    };
+    return ThreadVoteDraft(
+      type: voteType,
+      title: embedData.title,
+      userOptionLimit: embedData.normalizedUserOptionLimit,
+      deadlineDays: embedData.deadlineDays,
+      options: embedData.options
+          .map((option) {
+            final imageUrl = option.imageUrl?.trim();
+            final isRemoteImage = _looksLikeRemoteVoteImageUrl(imageUrl);
+            return ThreadVoteOptionDraft(
+              content: option.text,
+              imageAttachment: imageUrl == null || imageUrl.isEmpty
+                  ? null
+                  : ComposerAttachment(
+                      id: 'vote-option-${voteType.name}-${option.text.hashCode}-${imageUrl.hashCode}',
+                      type: ComposerAttachmentType.image,
+                      uploadState: isRemoteImage
+                          ? ComposerUploadState.uploaded
+                          : ComposerUploadState.pending,
+                      label: option.imageLabel?.trim().isNotEmpty == true
+                          ? option.imageLabel!.trim()
+                          : option.text.trim().isNotEmpty
+                          ? option.text.trim()
+                          : '投票图片',
+                      localPath: isRemoteImage ? null : imageUrl,
+                      remoteUrl: isRemoteImage ? imageUrl : null,
+                      thumbnailUrl: imageUrl,
+                    ),
+            );
+          })
+          .toList(growable: false),
+    );
+  }
+
   bool get hasDraftContent {
     if (title.trim().isNotEmpty || deadlineDays != null) {
       return true;
@@ -143,16 +228,32 @@ class ThreadVoteDraft {
   }
 
   bool get isReadyForSubmit => switch (type) {
-    ThreadVoteType.normal => false,
+    ThreadVoteType.normal =>
+      title.trim().isNotEmpty &&
+          options.length >= 2 &&
+          userOptionLimit >= 1 &&
+          userOptionLimit <= maxSelectableOptions &&
+          options.every((option) => option.content.trim().isNotEmpty),
     ThreadVoteType.dualImage =>
       title.trim().isNotEmpty &&
           options.length == 2 &&
+          userOptionLimit == 1 &&
           options.every(
             (option) =>
                 option.content.trim().isNotEmpty &&
                 option.imageAttachment != null,
           ),
   };
+
+  int get maxSelectableOptions {
+    if (type == ThreadVoteType.dualImage) {
+      return 1;
+    }
+    if (options.length <= 2) {
+      return 1;
+    }
+    return options.length - 1;
+  }
 
   ThreadVoteDraft copyWith({
     ThreadVoteType? type,
@@ -204,6 +305,8 @@ class RichTextThreadDraft extends ThreadDraft {
   final String? bodyHtml;
   final ThreadVoteDraft? voteDraft;
   final int? createdVoteId;
+  final String? editThreadId;
+  final int? topicId;
 
   const RichTextThreadDraft({
     required super.title,
@@ -212,6 +315,8 @@ class RichTextThreadDraft extends ThreadDraft {
     this.bodyHtml,
     this.voteDraft,
     this.createdVoteId,
+    this.editThreadId,
+    this.topicId,
   });
 
   factory RichTextThreadDraft.empty() =>
@@ -225,6 +330,8 @@ class RichTextThreadDraft extends ThreadDraft {
     required RichTextComposerContent content,
     ThreadVoteDraft? voteDraft,
     int? createdVoteId,
+    String? editThreadId,
+    int? topicId,
   }) {
     return RichTextThreadDraft(
       title: title,
@@ -233,6 +340,8 @@ class RichTextThreadDraft extends ThreadDraft {
       bodyHtml: content.bodyHtml,
       voteDraft: voteDraft,
       createdVoteId: createdVoteId,
+      editThreadId: editThreadId,
+      topicId: topicId,
     );
   }
 
@@ -255,9 +364,13 @@ class RichTextThreadDraft extends ThreadDraft {
     String? bodyHtml,
     ThreadVoteDraft? voteDraft,
     int? createdVoteId,
+    String? editThreadId,
+    int? topicId,
     bool clearBodyHtml = false,
     bool clearVoteDraft = false,
     bool clearCreatedVoteId = false,
+    bool clearEditThreadId = false,
+    bool clearTopicId = false,
   }) {
     return RichTextThreadDraft.fromComposerContent(
       title: title ?? this.title,
@@ -271,6 +384,10 @@ class RichTextThreadDraft extends ThreadDraft {
       createdVoteId: clearCreatedVoteId
           ? null
           : createdVoteId ?? this.createdVoteId,
+      editThreadId: clearEditThreadId
+          ? null
+          : editThreadId ?? this.editThreadId,
+      topicId: clearTopicId ? null : topicId ?? this.topicId,
     );
   }
 
@@ -280,6 +397,8 @@ class RichTextThreadDraft extends ThreadDraft {
       content: composerContent.clearedBody(),
       voteDraft: voteDraft,
       createdVoteId: createdVoteId,
+      editThreadId: editThreadId,
+      topicId: topicId,
     );
   }
 }
@@ -304,4 +423,22 @@ class VideoThreadDraft extends ThreadDraft {
   VideoThreadDraft clearedVideoPreservingTitle() {
     return VideoThreadDraft(title: title);
   }
+}
+
+bool _looksLikeRemoteVoteImageUrl(String? value) {
+  final normalizedValue = value?.trim();
+  if (normalizedValue == null || normalizedValue.isEmpty) {
+    return false;
+  }
+
+  final uri = Uri.tryParse(normalizedValue);
+  if (uri == null) {
+    return false;
+  }
+
+  final scheme = uri.scheme.toLowerCase();
+  return scheme == 'http' ||
+      scheme == 'https' ||
+      scheme == 'data' ||
+      scheme == 'blob';
 }

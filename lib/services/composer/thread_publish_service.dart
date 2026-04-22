@@ -136,6 +136,7 @@ String formatReplySubmitContent(
   String content, {
   HtmlExportService htmlExportService = const HtmlExportService(),
   ContentExportService contentExportService = const ContentExportService(),
+  VoteContentExportMode voteMode = VoteContentExportMode.replySpan,
 }) {
   if (content.trim().isEmpty) {
     return '';
@@ -147,6 +148,7 @@ String formatReplySubmitContent(
       normalizedDocument,
       blockSeparator: '\n',
       mergeAdjacentParagraphs: true,
+      voteMode: voteMode,
     );
     if (formatted.trim().isNotEmpty) {
       return formatted;
@@ -407,11 +409,6 @@ class HupuReplyPublishService implements ThreadPublishService {
 
     final durationSeconds =
         duration.inMilliseconds / Duration.millisecondsPerSecond;
-    if (durationSeconds < uploadLimit.videoTimeMinSeconds) {
-      throw ReplyPublishException(
-        '当前视频时长不能少于 ${uploadLimit.videoTimeMinSeconds} 秒。',
-      );
-    }
     if (durationSeconds > uploadLimit.videoTimeMaxSeconds) {
       throw ReplyPublishException(
         '当前视频时长不能超过 ${uploadLimit.videoTimeMaxSeconds} 秒。',
@@ -531,6 +528,9 @@ class HupuThreadPublishService implements ThreadPublishService {
   static final Uri _createThreadUri = Uri.parse(
     'https://bbs.hupu.com/pcmapi/pc/bbs/v1/createThread',
   );
+  static final Uri _editThreadUri = Uri.parse(
+    'https://bbs.hupu.com/pcmapi/pc/bbs/v1/editThread',
+  );
 
   final http.Client _client;
   final AuthSessionManager _authSessionManager;
@@ -592,15 +592,28 @@ class HupuThreadPublishService implements ThreadPublishService {
       throw const ThreadPublishException('当前投票尚未创建完成，请稍后重试。');
     }
 
-    final requestContext = await _prepareRequestContext();
+    final normalizedEditThreadId = draft.editThreadId?.trim();
+    final topicId = draft.topicId ?? mainTopicID;
+    final requestUri =
+        normalizedEditThreadId == null || normalizedEditThreadId.isEmpty
+        ? _createThreadUri
+        : _editThreadUri.replace(
+            queryParameters: <String, String>{'tid': normalizedEditThreadId},
+          );
+    final isEditMode =
+        normalizedEditThreadId != null && normalizedEditThreadId.isNotEmpty;
+    final requestContext = await _prepareRequestContext(requestUri);
     final response = await _client.post(
-      _createThreadUri,
+      requestUri,
       headers: <String, String>{
         'accept': 'application/json, text/plain, */*',
         'content-type': 'application/json;charset=UTF-8',
         'cookie': requestContext.cookieHeader,
         'origin': 'https://bbs.hupu.com',
-        'referer': _buildCreateThreadReferer(),
+        'referer': _buildThreadComposerReferer(
+          topicId: topicId,
+          editThreadId: normalizedEditThreadId,
+        ),
         'user-agent': ApiConfig.userAgent,
         'x-csrf-token': requestContext.csrfToken,
       },
@@ -613,7 +626,7 @@ class HupuThreadPublishService implements ThreadPublishService {
           'imgList': const <Object>[],
           'videoInfo': const <String, int>{'extra': 1},
         }),
-        'topicId': mainTopicID,
+        'topicId': topicId,
         'tagIdList': options.tagIdList,
         'shumeiId': '',
         'zoneId': options.zoneId,
@@ -623,16 +636,35 @@ class HupuThreadPublishService implements ThreadPublishService {
     );
 
     if (response.statusCode != 200) {
-      throw ThreadPublishException('主贴发送失败（${response.statusCode}）。');
+      throw ThreadPublishException(
+        isEditMode
+            ? '主贴保存失败（${response.statusCode}）。'
+            : '主贴发送失败（${response.statusCode}）。',
+      );
     }
 
     final payload = _decodeResponseBody(response.body);
     final code = payload['code'];
     final data = payload['data'];
-    if (code != 1 || data is! Map<String, dynamic>) {
+    if (code != 1) {
       final message =
-          (payload['msg'] as String?)?.trim() ?? '主贴发送失败，服务端未返回成功结果。';
-      throw ThreadPublishException(message.isEmpty ? '主贴发送失败。' : message);
+          (payload['msg'] as String?)?.trim() ??
+          (isEditMode ? '主贴修改失败，服务端未返回成功结果。' : '主贴发送失败，服务端未返回成功结果。');
+      throw ThreadPublishException(
+        message.isEmpty ? (isEditMode ? '主贴修改失败。' : '主贴发送失败。') : message,
+      );
+    }
+
+    if (isEditMode) {
+      return ComposerSubmissionReceipt(
+        channel: 'thread.rich_text.edit',
+        summary: '主贴修改已保存',
+        submittedAt: DateTime.now(),
+      );
+    }
+
+    if (data is! Map<String, dynamic>) {
+      throw const ThreadPublishException('主贴发送失败，服务端返回格式不正确。');
     }
 
     final tid = data['tid']?.toString().trim();
@@ -665,13 +697,15 @@ class HupuThreadPublishService implements ThreadPublishService {
     );
   }
 
-  Future<_ReplyPublishRequestContext> _prepareRequestContext() async {
+  Future<_ReplyPublishRequestContext> _prepareRequestContext(
+    Uri requestUri,
+  ) async {
     if (_authSessionManager.activeSource == AuthCookieSource.login) {
-      return _prepareLoginRequestContext();
+      return _prepareLoginRequestContext(requestUri);
     }
 
     final cookieHeader = _authSessionManager
-        .getCookieHeaderForUriSync(_createThreadUri)
+        .getCookieHeaderForUriSync(requestUri)
         .trim();
     if (cookieHeader.isEmpty) {
       throw const ThreadPublishException('当前登录态缺少主贴发送所需 Cookie。');
@@ -688,7 +722,9 @@ class HupuThreadPublishService implements ThreadPublishService {
     );
   }
 
-  Future<_ReplyPublishRequestContext> _prepareLoginRequestContext() async {
+  Future<_ReplyPublishRequestContext> _prepareLoginRequestContext(
+    Uri requestUri,
+  ) async {
     var cookieJar = AuthCookieJar.fromCookies(
       _authSessionManager.loginCookieEntries,
     );
@@ -712,10 +748,7 @@ class HupuThreadPublishService implements ThreadPublishService {
       }
     }
 
-    final cookieHeader = _buildCookieHeaderForUri(
-      cookieJar,
-      _createThreadUri,
-    ).trim();
+    final cookieHeader = _buildCookieHeaderForUri(cookieJar, requestUri).trim();
     if (cookieHeader.isEmpty) {
       throw const ThreadPublishException('当前登录态缺少主贴发送所需 Cookie。');
     }
@@ -741,8 +774,15 @@ class HupuThreadPublishService implements ThreadPublishService {
     }
   }
 
-  String _buildCreateThreadReferer() {
-    return 'https://bbs.hupu.com/newpost/$mainTopicID';
+  String _buildThreadComposerReferer({
+    required int topicId,
+    String? editThreadId,
+  }) {
+    final normalizedEditThreadId = editThreadId?.trim();
+    if (normalizedEditThreadId != null && normalizedEditThreadId.isNotEmpty) {
+      return 'https://bbs.hupu.com/newpost/$topicId/$normalizedEditThreadId';
+    }
+    return 'https://bbs.hupu.com/newpost/$topicId';
   }
 
   ComposerNormalizedRichTextDocument _buildNormalizedDocument(
@@ -775,10 +815,12 @@ class StubThreadPublishService implements ThreadPublishService {
     required ThreadPublishOptions options,
   }) async {
     await Future<void>.delayed(const Duration(milliseconds: 480));
+    final isEditMode = draft.editThreadId?.trim().isNotEmpty == true;
     return ComposerSubmissionReceipt(
-      channel: 'thread.rich_text',
-      summary:
-          '图文主贴草稿已通过 stub 服务提交到${options.destinationLabel}（${options.visibilityLabel}）',
+      channel: isEditMode ? 'thread.rich_text.edit' : 'thread.rich_text',
+      summary: isEditMode
+          ? '图文主贴修改草稿已通过 stub 服务保存到${options.destinationLabel}（${options.visibilityLabel}）'
+          : '图文主贴草稿已通过 stub 服务提交到${options.destinationLabel}（${options.visibilityLabel}）',
       submittedAt: DateTime.now(),
     );
   }
@@ -824,13 +866,11 @@ class _ReplyVideoPayload {
 
 class _ReplyVideoUploadLimit {
   final int videoTimeMaxSeconds;
-  final int videoTimeMinSeconds;
   final bool uploadPrivilege;
   final int uploadVideoMaxMb;
 
   const _ReplyVideoUploadLimit({
     required this.videoTimeMaxSeconds,
-    required this.videoTimeMinSeconds,
     required this.uploadPrivilege,
     required this.uploadVideoMaxMb,
   });
@@ -839,12 +879,9 @@ class _ReplyVideoUploadLimit {
 
   factory _ReplyVideoUploadLimit.fromJson(Map<String, dynamic> json) {
     final videoTimeMaxSeconds = parseNullableInt(json['video_time_max']);
-    final videoTimeMinSeconds = parseNullableInt(json['video_time_min']);
     final uploadVideoMaxMb = parseNullableInt(json['upload_video_max']);
     if (videoTimeMaxSeconds == null ||
         videoTimeMaxSeconds <= 0 ||
-        videoTimeMinSeconds == null ||
-        videoTimeMinSeconds <= 0 ||
         uploadVideoMaxMb == null ||
         uploadVideoMaxMb <= 0) {
       throw const ReplyPublishException('视频发送限制检查失败，服务端返回内容不完整。');
@@ -852,7 +889,6 @@ class _ReplyVideoUploadLimit {
 
     return _ReplyVideoUploadLimit(
       videoTimeMaxSeconds: videoTimeMaxSeconds,
-      videoTimeMinSeconds: videoTimeMinSeconds,
       uploadPrivilege: parseBool(json['upload_privilege']),
       uploadVideoMaxMb: uploadVideoMaxMb,
     );

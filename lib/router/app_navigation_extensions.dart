@@ -53,6 +53,15 @@ extension AppNavigationExtensions on BuildContext {
     return router.push<T>(AppRoutes.createThreadLocation());
   }
 
+  Future<T?> pushEditThreadComposer<T>({required Object tid}) {
+    final router = maybeGoRouter;
+    if (router == null) {
+      return Future<T?>.value(null);
+    }
+
+    return router.push<T>(AppRoutes.editThreadLocation(tid: tid.toString()));
+  }
+
   Future<T?> pushLogin<T>() {
     final router = maybeGoRouter;
     if (router == null) {

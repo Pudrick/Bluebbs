@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 Future<ThreadPublishOptions?> showThreadPublishOptionsDialog({
   required BuildContext context,
   ThreadPublishOptions initialOptions = const ThreadPublishOptions(),
+  String confirmVerb = '发送',
 }) {
   return showGeneralDialog<ThreadPublishOptions>(
     context: context,
@@ -30,15 +31,22 @@ Future<ThreadPublishOptions?> showThreadPublishOptionsDialog({
       );
     },
     pageBuilder: (context, animation, secondaryAnimation) {
-      return _ThreadPublishOptionsDialog(initialOptions: initialOptions);
+      return _ThreadPublishOptionsDialog(
+        initialOptions: initialOptions,
+        confirmVerb: confirmVerb,
+      );
     },
   );
 }
 
 class _ThreadPublishOptionsDialog extends StatefulWidget {
   final ThreadPublishOptions initialOptions;
+  final String confirmVerb;
 
-  const _ThreadPublishOptionsDialog({required this.initialOptions});
+  const _ThreadPublishOptionsDialog({
+    required this.initialOptions,
+    required this.confirmVerb,
+  });
 
   @override
   State<_ThreadPublishOptionsDialog> createState() =>
@@ -170,7 +178,9 @@ class _ThreadPublishOptionsDialogState
                                 minimumSize: const Size.fromHeight(54),
                               ),
                               icon: const Icon(Icons.send_rounded),
-                              label: Text('确认发送到${_options.destinationLabel}'),
+                              label: Text(
+                                '确认${widget.confirmVerb}到${_options.destinationLabel}',
+                              ),
                             ),
                           ),
                         ],
@@ -207,7 +217,7 @@ class _DestinationSelector extends StatelessWidget {
               key: const ValueKey('thread_publish_destination_main'),
               label: '主版',
               description: '发布到主版。',
-              icon: Icons.dashboard_outlined,
+              icon: const Icon(Icons.dashboard_outlined),
               isSelected:
                   selectedDestination == ThreadPublishDestination.mainBoard,
               onTap: () {
@@ -221,7 +231,7 @@ class _DestinationSelector extends StatelessWidget {
               key: const ValueKey('thread_publish_destination_theater'),
               label: '剧场',
               description: '发布到剧场，通常是崩崩崩无关内容。',
-              icon: Icons.movie_outlined,
+              icon: const ImageIcon(AssetImage('assets/puppet.png')),
               isSelected:
                   selectedDestination == ThreadPublishDestination.theater,
               onTap: () {
@@ -245,7 +255,7 @@ class _DestinationOptionCard extends StatelessWidget {
   final Key? tapTargetKey;
   final String label;
   final String description;
-  final IconData icon;
+  final Widget icon;
   final bool isSelected;
   final VoidCallback onTap;
 
@@ -310,12 +320,14 @@ class _DestinationOptionCard extends StatelessWidget {
                               : colorScheme.surface.withValues(alpha: 0.86),
                           borderRadius: BorderRadius.circular(20),
                         ),
-                        child: Icon(
-                          icon,
-                          size: 28,
-                          color: isSelected
-                              ? colorScheme.primary
-                              : colorScheme.onSurfaceVariant,
+                        child: IconTheme(
+                          data: IconThemeData(
+                            size: 28,
+                            color: isSelected
+                                ? colorScheme.primary
+                                : colorScheme.onSurfaceVariant,
+                          ),
+                          child: Center(child: icon),
                         ),
                       ),
                       const Spacer(),

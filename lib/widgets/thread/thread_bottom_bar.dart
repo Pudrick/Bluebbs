@@ -27,6 +27,7 @@ class ThreadBottomBar extends StatelessWidget {
   final bool showReportAction;
   final bool isReportActionEnabled;
   final VoidCallback? onReportTap;
+  final VoidCallback? onEditTap;
   final double actionAreaRightReserveWidth;
   final PinnedThreadShortcutStore? pinnedShortcutStore;
 
@@ -46,6 +47,7 @@ class ThreadBottomBar extends StatelessWidget {
     this.showReportAction = false,
     this.isReportActionEnabled = true,
     this.onReportTap,
+    this.onEditTap,
     this.actionAreaRightReserveWidth = 0,
     this.pinnedShortcutStore,
   });
@@ -227,6 +229,15 @@ class ThreadBottomBar extends StatelessWidget {
           selected: false,
           overflowOnly: true,
           onTap: onDislikeTap,
+        ),
+      if (onEditTap != null)
+        _ThreadBottomBarActionSpec(
+          id: 'edit-thread',
+          icon: Icons.edit_outlined,
+          label: '编辑内容',
+          selected: false,
+          overflowOnly: true,
+          onTap: onEditTap,
         ),
       if (showReportAction)
         _ThreadBottomBarActionSpec(

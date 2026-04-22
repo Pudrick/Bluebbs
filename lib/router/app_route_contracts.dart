@@ -26,6 +26,7 @@ class AppRouteNames {
 
   static const String threadList = 'threadList';
   static const String createThread = 'createThread';
+  static const String editThread = 'editThread';
   static const String login = 'login';
   static const String messages = 'messages';
   static const String me = 'me';
@@ -47,6 +48,9 @@ class AppRoutes {
 
   static const String threadListPath = '/';
   static const String createThreadPath = '/compose/thread';
+  static const String editThreadIdParameter = 'editTid';
+  static const String editThreadPath =
+      '/compose/thread/edit/:$editThreadIdParameter';
   static const String loginPath = '/login';
   static const String messagesPath = '/messages';
   static const String mePath = '/me';
@@ -198,6 +202,10 @@ class AppRoutes {
 
   static String createThreadLocation() {
     return createThreadPath;
+  }
+
+  static String editThreadLocation({required String tid}) {
+    return '/compose/thread/edit/${tid.trim()}';
   }
 
   static String loginLocation() {

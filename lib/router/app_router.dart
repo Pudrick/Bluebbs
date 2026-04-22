@@ -121,6 +121,13 @@ GoRouter buildAppRouter() {
         builder: (context, state) => const CreateThreadPage(),
       ),
       GoRoute(
+        path: AppRoutes.editThreadPath,
+        name: AppRouteNames.editThread,
+        builder: (context, state) => CreateThreadPage(
+          editThreadId: state.pathParameters[AppRoutes.editThreadIdParameter],
+        ),
+      ),
+      GoRoute(
         path: AppRoutes.loginPath,
         name: AppRouteNames.login,
         builder: (context, state) => const LoginPageView(),

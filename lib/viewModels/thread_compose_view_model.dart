@@ -4,12 +4,16 @@ import 'package:flutter_quill/flutter_quill.dart' as quill;
 import '../models/composer/composer_attachment.dart';
 import '../models/composer/quill_embed_models.dart';
 import '../models/composer/thread_draft.dart';
+import '../models/composer/thread_edit_restore_result.dart';
 import '../services/composer/composer_image_picker_service.dart';
 import '../services/composer/composer_image_upload_service.dart';
 import '../services/composer/html_export_service.dart';
 import '../services/composer/pre_send_delta_post_processor.dart';
+import '../services/composer/thread_edit_page_service.dart';
+import '../services/composer/thread_edit_restore_service.dart';
 import '../services/composer/thread_publish_service.dart';
 import '../services/composer/thread_video_upload_service.dart';
+import '../services/composer/vote_crop_temp_file_service.dart';
 import '../services/vote/vote_create_service.dart';
 import 'rich_text_composer_controller.dart';
 
@@ -17,15 +21,23 @@ class ThreadComposeViewModel extends ChangeNotifier {
   final ThreadPublishService _publishService;
   final VoteCreateService _voteCreateService;
   final ComposerImagePickerService _imagePickerService;
+  final ThreadEditPageService? _threadEditPageService;
+  final ThreadEditRestoreService _threadEditRestoreService;
+  final String? _initialEditThreadId;
 
   late final RichTextComposerController _richTextComposer;
 
   String _title = '';
   bool _isSubmitting = false;
+  bool _isRestoringInitialDraft = false;
   String? _statusMessage;
+  String? _restoreErrorMessage;
   ThreadVoteDraft? _voteDraft;
   int? _createdVoteId;
+  String? _editThreadId;
+  int? _topicId;
   ThreadPublishOptions _preferredPublishOptions = const ThreadPublishOptions();
+  Future<void>? _restoreFuture;
 
   ThreadComposeViewModel({
     ThreadPublishService? publishService,
@@ -35,10 +47,18 @@ class ThreadComposeViewModel extends ChangeNotifier {
     ComposerImageUploadService? imageUploadService,
     HtmlExportService? htmlExportService,
     PreSendDeltaPostProcessor? preSendDeltaPostProcessor,
+    VoteCropTempFileService? voteCropTempFileService,
+    ThreadEditPageService? threadEditPageService,
+    ThreadEditRestoreService? threadEditRestoreService,
+    String? initialEditThreadId,
   }) : _publishService = publishService ?? const StubThreadPublishService(),
        _voteCreateService = voteCreateService ?? const NoopVoteCreateService(),
        _imagePickerService =
            imagePickerService ?? DeviceComposerImagePickerService(),
+       _threadEditPageService = threadEditPageService,
+       _threadEditRestoreService =
+           threadEditRestoreService ?? const ThreadEditRestoreService(),
+       _initialEditThreadId = initialEditThreadId?.trim(),
        _richTextComposer = RichTextComposerController(
          videoUploadService:
              videoUploadService ?? const StubThreadVideoUploadService(),
@@ -47,8 +67,10 @@ class ThreadComposeViewModel extends ChangeNotifier {
          imageUploadService: imageUploadService,
          htmlExportService: htmlExportService,
          preSendDeltaPostProcessor: preSendDeltaPostProcessor,
+         voteCropTempFileService: voteCropTempFileService,
        ) {
     _richTextComposer.addListener(_handleRichTextComposerChanged);
+    _syncVoteDraftFromEmbed();
   }
 
   RichTextThreadDraft get richTextDraft =>
@@ -57,18 +79,28 @@ class ThreadComposeViewModel extends ChangeNotifier {
         content: _richTextComposer.content,
         voteDraft: _voteDraft,
         createdVoteId: _createdVoteId,
+        editThreadId: _editThreadId,
+        topicId: _topicId,
       );
   bool get isSubmitting => _isSubmitting;
+  bool get isRestoringInitialDraft => _isRestoringInitialDraft;
   String? get statusMessage =>
       _richTextComposer.statusMessage ?? _statusMessage;
+  String? get restoreErrorMessage => _restoreErrorMessage;
   quill.QuillController get richTextController => _richTextComposer.controller;
   ThreadPublishOptions get preferredPublishOptions => _preferredPublishOptions;
   ThreadVoteDraft? get voteDraft => _voteDraft;
   int? get createdVoteId => _createdVoteId;
   bool get hasVoteDraft => _voteDraft != null;
+  BluefishVoteEmbedData? get voteEmbedData => _richTextComposer.voteEmbedData;
+  bool get hasVoteEmbed => _richTextComposer.hasVoteEmbed;
+  bool get isEditMode =>
+      (_editThreadId ?? _initialEditThreadId)?.trim().isNotEmpty == true;
+  String get pageTitle => isEditMode ? '编辑主贴' : '发送主贴';
+  String get publishButtonLabel => isEditMode ? '保存修改' : '发布图文主贴';
 
   bool get canPublish {
-    if (_isSubmitting) {
+    if (_isSubmitting || _isRestoringInitialDraft) {
       return false;
     }
 
@@ -76,7 +108,8 @@ class ThreadComposeViewModel extends ChangeNotifier {
       return false;
     }
 
-    if (!_richTextComposer.hasPublishableContent) {
+    if (!_richTextComposer.hasPublishableContentExcludingVoteEmbeds &&
+        !_richTextComposer.hasVoteEmbed) {
       return false;
     }
 
@@ -91,6 +124,25 @@ class ThreadComposeViewModel extends ChangeNotifier {
   String get currentTitle => _title;
 
   String get richTextPreviewHtml => _richTextComposer.previewHtml;
+
+  Future<void> initialize({bool force = false}) {
+    if (!isEditMode) {
+      return Future<void>.value();
+    }
+    if (!force && _restoreFuture != null) {
+      return _restoreFuture!;
+    }
+
+    final future = _restoreInitialDraft();
+    _restoreFuture = future.whenComplete(() {
+      _restoreFuture = null;
+    });
+    return _restoreFuture!;
+  }
+
+  Future<void> reloadInitialEditDraft() {
+    return initialize(force: true);
+  }
 
   void enableDualImageVote() {
     if (_voteDraft?.type == ThreadVoteType.dualImage) {
@@ -235,6 +287,10 @@ class ThreadComposeViewModel extends ChangeNotifier {
     _richTextComposer.insertDetailsEmbed();
   }
 
+  void insertDiceEmbed() {
+    _richTextComposer.insertDiceEmbed();
+  }
+
   void insertDividerEmbed() {
     _richTextComposer.insertDividerEmbed();
   }
@@ -247,12 +303,32 @@ class ThreadComposeViewModel extends ChangeNotifier {
     return _richTextComposer.pickAndInsertVideoEmbed();
   }
 
+  Future<PickedComposerImage?> pickVoteEmbedImage() {
+    return _richTextComposer.pickImageForVoteOption();
+  }
+
+  void upsertVoteEmbed(BluefishVoteEmbedData data) {
+    _richTextComposer.upsertVoteEmbed(data);
+  }
+
+  void removeVoteEmbed() {
+    _richTextComposer.removeVoteEmbed();
+  }
+
   Future<BluefishImagePlaceholderEmbedData?> pickImageForDetailsEmbed() {
     return _richTextComposer.pickImageForDetailsEmbed();
   }
 
   void updateDetailsEmbed(int offset, BluefishDetailsEmbedData data) {
     _richTextComposer.updateDetailsEmbed(offset, data);
+  }
+
+  void updateDiceEmbed(int offset, BluefishDiceEmbedData data) {
+    _richTextComposer.updateDiceEmbed(offset, data);
+  }
+
+  void updateCardLinkEmbed(int offset, BluefishCardLinkEmbedData data) {
+    _richTextComposer.updateCardLinkEmbed(offset, data);
   }
 
   void updateImagePlaceholderEmbed(
@@ -274,6 +350,10 @@ class ThreadComposeViewModel extends ChangeNotifier {
     return _richTextComposer.findAttachmentById(attachmentId);
   }
 
+  Future<void> cleanupCurrentVoteCropFiles() {
+    return _richTextComposer.cleanupCurrentVoteCropFiles();
+  }
+
   Future<ComposerSubmissionReceipt> publishCurrentDraft({
     ThreadPublishOptions? options,
   }) async {
@@ -290,32 +370,32 @@ class ThreadComposeViewModel extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final submitContent = await _richTextComposer
-          .buildSubmitExportedContentAsync();
-      var draftForPublish = RichTextThreadDraft.fromComposerContent(
-        title: _title,
-        content: submitContent,
-        voteDraft: _voteDraft,
-        createdVoteId: _createdVoteId,
-      );
-      final currentVoteDraft = draftForPublish.voteDraft;
+      var currentVoteDraft = _voteDraft;
       if (currentVoteDraft != null &&
-          (draftForPublish.createdVoteId == null ||
-              draftForPublish.createdVoteId! <= 0)) {
+          (_createdVoteId == null || _createdVoteId! <= 0)) {
         _setStatusMessage('正在创建投票并上传配图。');
         final voteResult = await _voteCreateService.createVote(
           currentVoteDraft,
         );
         _voteDraft = voteResult.draft;
         _createdVoteId = voteResult.voteId;
-        draftForPublish = draftForPublish.copyWith(
-          voteDraft: voteResult.draft,
-          createdVoteId: voteResult.voteId,
-        );
+        currentVoteDraft = voteResult.draft;
       }
 
-      if (draftForPublish.createdVoteId != null) {
-        _setStatusMessage('投票已创建，正在发送主贴。');
+      _richTextComposer.resetSubmitBuildCache();
+      final submitContent = await _richTextComposer
+          .buildSubmitExportedContentAsync(voteId: _createdVoteId);
+      final draftForPublish = RichTextThreadDraft.fromComposerContent(
+        title: _title,
+        content: submitContent,
+        voteDraft: currentVoteDraft,
+        createdVoteId: _createdVoteId,
+        editThreadId: _editThreadId,
+        topicId: _topicId,
+      );
+
+      if (_createdVoteId != null) {
+        _setStatusMessage(isEditMode ? '投票已创建，正在保存主贴修改。' : '投票已创建，正在发送主贴。');
       }
 
       final receipt = await _publishService.publishRichTextThread(
@@ -337,11 +417,17 @@ class ThreadComposeViewModel extends ChangeNotifier {
       throw ThreadPublishException(error.message);
     } on ThreadPublishException catch (error) {
       if (_createdVoteId != null) {
-        _setStatusMessage('投票已创建，可直接重试主贴发送。${error.message}');
+        _setStatusMessage(
+          isEditMode
+              ? '投票已创建，可直接重试主贴保存。${error.message}'
+              : '投票已创建，可直接重试主贴发送。${error.message}',
+        );
       }
       rethrow;
     } catch (_) {
-      throw const ThreadPublishException('主贴发布失败，请稍后再试。');
+      throw ThreadPublishException(
+        isEditMode ? '主贴保存失败，请稍后再试。' : '主贴发布失败，请稍后再试。',
+      );
     } finally {
       _isSubmitting = false;
       notifyListeners();
@@ -349,12 +435,24 @@ class ThreadComposeViewModel extends ChangeNotifier {
   }
 
   void _handleRichTextComposerChanged() {
-    if (_statusMessage == null) {
-      notifyListeners();
+    _syncVoteDraftFromEmbed();
+    notifyListeners();
+  }
+
+  void _syncVoteDraftFromEmbed() {
+    final embedData = _richTextComposer.voteEmbedData;
+    final nextDraft = embedData == null
+        ? null
+        : ThreadVoteDraft.fromEmbedData(embedData);
+    final currentSignature = _voteDraft?.configurationSignature;
+    final nextSignature = nextDraft?.configurationSignature;
+    if (currentSignature == nextSignature) {
+      _voteDraft = nextDraft;
       return;
     }
 
-    notifyListeners();
+    _voteDraft = nextDraft;
+    _createdVoteId = null;
   }
 
   void _updateVoteDraft(ThreadVoteDraft nextDraft) {
@@ -375,6 +473,55 @@ class ThreadComposeViewModel extends ChangeNotifier {
 
     _statusMessage = value;
     notifyListeners();
+  }
+
+  Future<void> _restoreInitialDraft() async {
+    final normalizedEditThreadId = _initialEditThreadId?.trim();
+    if (normalizedEditThreadId == null || normalizedEditThreadId.isEmpty) {
+      return;
+    }
+    final editPageService = _threadEditPageService;
+    if (editPageService == null) {
+      _restoreErrorMessage = '编辑页服务未配置，暂时无法恢复原帖内容。';
+      _statusMessage = _restoreErrorMessage;
+      notifyListeners();
+      return;
+    }
+
+    _isRestoringInitialDraft = true;
+    _restoreErrorMessage = null;
+    _statusMessage = '正在恢复原帖内容。';
+    notifyListeners();
+
+    try {
+      final postData = await editPageService.fetchEditPostData(
+        normalizedEditThreadId,
+      );
+      final restored = _threadEditRestoreService.restore(postData);
+      _applyRestoreResult(restored);
+      _statusMessage = null;
+    } on ThreadEditPageException catch (error) {
+      _restoreErrorMessage = error.message;
+      _statusMessage = error.message;
+    } on ThreadEditRestoreException catch (error) {
+      _restoreErrorMessage = error.message;
+      _statusMessage = error.message;
+    } catch (_) {
+      _restoreErrorMessage = '原帖恢复失败，请稍后重试。';
+      _statusMessage = _restoreErrorMessage;
+    } finally {
+      _isRestoringInitialDraft = false;
+      notifyListeners();
+    }
+  }
+
+  void _applyRestoreResult(ThreadEditRestoreResult restored) {
+    _title = restored.title;
+    _richTextComposer.replaceContent(restored.composerContent);
+    _editThreadId = restored.tid;
+    _topicId = restored.topicId;
+    _preferredPublishOptions = restored.publishOptions;
+    _createdVoteId = restored.createdVoteId;
   }
 
   String _createVoteImageAttachmentId(int index) {
