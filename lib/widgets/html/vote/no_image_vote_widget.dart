@@ -7,8 +7,17 @@ import 'package:flutter/material.dart';
 
 class NoImageVoteWidget extends StatefulWidget {
   final Vote vote;
+  final bool isSubmitting;
+  final ValueChanged<List<int>> onSubmit;
+  final VoidCallback? onCancel;
 
-  const NoImageVoteWidget({super.key, required this.vote});
+  const NoImageVoteWidget({
+    super.key,
+    required this.vote,
+    this.isSubmitting = false,
+    required this.onSubmit,
+    this.onCancel,
+  });
 
   @override
   State<NoImageVoteWidget> createState() => _NoImageVoteWidgetState();
@@ -40,7 +49,7 @@ class _NoImageVoteWidgetState extends State<NoImageVoteWidget> {
   bool _isSelected(int sort) => _selectedOptions.contains(sort);
 
   bool _canToggleOption(int sort) {
-    if (!_vote.canVote) {
+    if (!_vote.canVote || widget.isSubmitting) {
       return false;
     }
 
@@ -50,7 +59,7 @@ class _NoImageVoteWidgetState extends State<NoImageVoteWidget> {
   }
 
   void _toggleOption(int sort) {
-    if (!_vote.canVote) {
+    if (!_vote.canVote || widget.isSubmitting) {
       return;
     }
 
@@ -69,12 +78,6 @@ class _NoImageVoteWidgetState extends State<NoImageVoteWidget> {
         _selectedOptions.add(sort);
       }
     });
-  }
-
-  void _showPendingSnackBar(String message) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -110,17 +113,25 @@ class _NoImageVoteWidgetState extends State<NoImageVoteWidget> {
             VoteActionBar(
               selectedCount: _selectedOptions.length,
               optionLimit: _vote.userOptionLimit,
+              isSubmitting: widget.isSubmitting,
               onSubmit: _selectedOptions.isEmpty
                   ? null
-                  : () => _showPendingSnackBar('投票提交尚未接入'),
+                  : () => widget.onSubmit(
+                      List<int>.unmodifiable(_selectedOptions),
+                    ),
             ),
           ],
           if (_vote.canCancelVote) ...[
             const SizedBox(height: 16),
             OutlinedButton.icon(
-              onPressed: () => _showPendingSnackBar('取消投票尚未接入'),
-              icon: const Icon(Icons.undo_rounded),
-              label: const Text('取消投票'),
+              onPressed: widget.isSubmitting ? null : widget.onCancel,
+              icon: widget.isSubmitting
+                  ? const SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.undo_rounded),
+              label: Text(widget.isSubmitting ? '取消中...' : '取消投票'),
             ),
           ],
         ],

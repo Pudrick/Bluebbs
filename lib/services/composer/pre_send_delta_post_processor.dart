@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
@@ -29,6 +30,8 @@ abstract class PreSendDeltaPostProcessor {
         ),
   });
 }
+
+typedef DiceFaceRoller = int Function(int faces);
 
 class PassthroughPreSendDeltaPostProcessor
     implements PreSendDeltaPostProcessor {
@@ -119,6 +122,89 @@ class RegexTextDeltaPostProcessor implements PreSendDeltaPostProcessor {
     }
 
     return processed;
+  }
+}
+
+class DiceRollDeltaPostProcessor implements PreSendDeltaPostProcessor {
+  final DiceFaceRoller roller;
+
+  DiceRollDeltaPostProcessor({DiceFaceRoller? roller})
+    : roller = roller ?? _defaultDiceFaceRoller;
+
+  @override
+  List<Map<String, dynamic>> process(
+    List<Map<String, dynamic>> deltaJson, {
+    ComposerDeltaPostProcessContext context =
+        const ComposerDeltaPostProcessContext(
+          stage: ComposerDeltaPostProcessStage.submit,
+        ),
+  }) {
+    final processed = _cloneDeltaJson(deltaJson);
+    if (context.stage != ComposerDeltaPostProcessStage.submit ||
+        processed.isEmpty) {
+      return processed;
+    }
+
+    return _processOperations(processed);
+  }
+
+  List<Map<String, dynamic>> _processOperations(
+    List<Map<String, dynamic>> deltaJson,
+  ) {
+    for (final operation in deltaJson) {
+      final insert = operation['insert'];
+      if (insert is! Map) {
+        continue;
+      }
+
+      final insertMap = Map<String, dynamic>.from(insert);
+      final dicePayload = insertMap[bluefishDiceEmbedType];
+      if (dicePayload != null) {
+        try {
+          final diceData = BluefishDiceEmbedData.fromJsonString(
+            dicePayload.toString(),
+          );
+          final rolledResults = List<int>.generate(diceData.count, (_) {
+            return roller(diceData.faces);
+          });
+          final rolledSum = rolledResults.fold<int>(0, (sum, value) {
+            return sum + value;
+          });
+          operation['insert'] = <String, dynamic>{
+            ...insertMap,
+            bluefishDiceEmbedType: diceData
+                .copyWith(results: rolledResults, sum: rolledSum)
+                .toJsonString(),
+          };
+        } catch (_) {
+          // Preserve malformed dice embeds as-is.
+        }
+      }
+
+      final detailsPayload = insertMap[bluefishDetailsEmbedType];
+      if (detailsPayload == null) {
+        continue;
+      }
+
+      try {
+        final detailsData = BluefishDetailsEmbedData.fromJsonString(
+          detailsPayload.toString(),
+        );
+        final processedBodyDeltaJson = _processOperations(
+          _cloneDeltaJson(detailsData.bodyDeltaJson),
+        );
+        operation['insert'] = <String, dynamic>{
+          ...insertMap,
+          bluefishDetailsEmbedType: detailsData
+              .copyWith(bodyDeltaJson: processedBodyDeltaJson)
+              .toJsonString(),
+        };
+      } catch (_) {
+        // Preserve malformed details embeds as-is.
+      }
+    }
+
+    return deltaJson;
   }
 }
 
@@ -313,6 +399,13 @@ class ImageSourceDeltaPostProcessor implements PreSendDeltaPostProcessor {
     return videoData.posterUrl;
   }
 }
+
+int _defaultDiceFaceRoller(int faces) {
+  final effectiveFaces = faces <= 0 ? 1 : faces;
+  return _diceRandom.nextInt(effectiveFaces) + 1;
+}
+
+final Random _diceRandom = Random();
 
 List<Map<String, dynamic>> _cloneDeltaJson(
   List<Map<String, dynamic>> deltaJson,

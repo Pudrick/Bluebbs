@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:html/dom.dart' as html_dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:vsc_quill_delta_to_html/vsc_quill_delta_to_html.dart';
@@ -17,12 +19,11 @@ class HtmlExportService {
   }
 
   ComposerNormalizedRichTextDocument buildNormalizedRichTextDocument(
-    List<Map<String, dynamic>> deltaJson,
-  ) {
-    final rawHtml = _convertDeltaToRawHtml(
-      deltaJson,
-      context: const _ExportContext(),
-    );
+    List<Map<String, dynamic>> deltaJson, {
+    int? voteId,
+  }) {
+    final exportContext = _ExportContext(voteId: voteId);
+    final rawHtml = _convertDeltaToRawHtml(deltaJson, context: exportContext);
     return normalizeRichTextHtml(rawHtml);
   }
 
@@ -34,7 +35,9 @@ class HtmlExportService {
     final fragment = html_parser.parseFragment(html);
     final normalizedNodes = _normalizeBlockNodes(fragment.nodes);
     return ComposerNormalizedRichTextDocument(
-      nodes: _trimTrailingArtifactParagraphAfterDivider(normalizedNodes),
+      nodes: _trimTrailingArtifactParagraphAfterTerminalEmbed(
+        _trimArtifactParagraphAfterCardLinkEmbeds(normalizedNodes),
+      ),
     );
   }
 
@@ -83,7 +86,13 @@ class HtmlExportService {
   ) {
     final renderer = _customEmbedRenderers[embedType];
     if (renderer == null) {
-      return '';
+      return _renderUnsupportedPlaceholder(
+        BluefishUnsupportedPlaceholderEmbedData.fromUnknownEmbed(
+          embedType,
+          rawValue,
+          message: '导出时未识别的内容块已按占位内容保留。',
+        ),
+      );
     }
     return renderer(rawValue, context);
   }
@@ -91,8 +100,13 @@ class HtmlExportService {
   Map<String, _EmbedHtmlRenderer> get _customEmbedRenderers =>
       <String, _EmbedHtmlRenderer>{
         bluefishDetailsEmbedType: _renderDetailsEmbed,
+        bluefishDiceEmbedType: _renderDiceEmbed,
+        bluefishCardLinkEmbedType: _renderCardLinkEmbed,
         bluefishImagePlaceholderEmbedType: _renderImagePlaceholderEmbed,
         bluefishVideoPlaceholderEmbedType: _renderVideoPlaceholderEmbed,
+        bluefishVoteEmbedType: _renderVotePlaceholderEmbed,
+        bluefishUnsupportedPlaceholderEmbedType:
+            _renderUnsupportedPlaceholderEmbed,
         bluefishDividerEmbedType: _renderDividerEmbed,
       };
 
@@ -110,9 +124,61 @@ class HtmlExportService {
     return _renderImagePlaceholder(data);
   }
 
+  String _renderCardLinkEmbed(String rawValue, _ExportContext context) {
+    final data = BluefishCardLinkEmbedData.fromJsonString(rawValue);
+    final href = data.normalizedHref;
+    if (href.isEmpty) {
+      return '';
+    }
+
+    final title = data.normalizedTitle;
+    return '<a href="${_escapeHtml(href)}" target="${_escapeHtml(data.normalizedTarget)}" title="${_escapeHtml(title)}" data-hupu-node="cardLink">${_escapeHtml(title)}</a>';
+  }
+
+  String _renderDiceEmbed(String rawValue, _ExportContext context) {
+    final data = BluefishDiceEmbedData.fromJsonString(rawValue);
+    return data.toProtocolString();
+  }
+
   String _renderVideoPlaceholderEmbed(String rawValue, _ExportContext context) {
     final data = BluefishVideoPlaceholderEmbedData.fromJsonString(rawValue);
     return _renderVideoPlaceholder(data);
+  }
+
+  String _renderVotePlaceholderEmbed(String rawValue, _ExportContext context) {
+    final data = BluefishVoteEmbedData.fromJsonString(rawValue);
+    final voteId = context.voteId;
+    if (voteId != null && voteId > 0) {
+      return ComposerNormalizedVoteNode(
+        voteId: voteId,
+        title: data.title.trim(),
+        limit: data.normalizedUserOptionLimit,
+        type: data.normalizedUserOptionLimit <= 1 ? 'radio' : 'checkbox',
+        choices: data.options
+            .map((option) => option.text.trim())
+            .where((choice) => choice.isNotEmpty)
+            .toList(growable: false),
+      ).toHtml();
+    }
+    return _renderVotePlaceholder(data);
+  }
+
+  String _renderUnsupportedPlaceholderEmbed(
+    String rawValue,
+    _ExportContext context,
+  ) {
+    try {
+      return _renderUnsupportedPlaceholder(
+        BluefishUnsupportedPlaceholderEmbedData.fromJsonString(rawValue),
+      );
+    } catch (_) {
+      return _renderUnsupportedPlaceholder(
+        BluefishUnsupportedPlaceholderEmbedData.fromUnknownEmbed(
+          bluefishUnsupportedPlaceholderEmbedType,
+          rawValue,
+        ),
+      );
+    }
   }
 
   String _renderDividerEmbed(String rawValue, _ExportContext context) {
@@ -132,7 +198,7 @@ class HtmlExportService {
     final customEmbedType = insert.keys
         .cast<Object?>()
         .whereType<String>()
-        .firstWhere(bluefishBlockEmbedTypes.contains, orElse: () => '');
+        .firstWhere((key) => key.trim().isNotEmpty, orElse: () => '');
     if (customEmbedType.isEmpty) {
       return normalized;
     }
@@ -179,6 +245,44 @@ class HtmlExportService {
         ? ''
         : ' poster="${_escapeHtml(posterUrl)}"';
     return '<video src="$escapedSourceUrl"$posterAttribute controls></video>';
+  }
+
+  String _renderVotePlaceholder(BluefishVoteEmbedData data) {
+    final title = data.title.trim().isEmpty ? '未命名投票' : data.title.trim();
+    final optionItems = data.options
+        .map(
+          (option) =>
+              '<li><p>${_escapeHtml(option.text.trim().isEmpty ? '未填写选项内容' : option.text.trim())}</p></li>',
+        )
+        .join();
+    final metaText = <String>[
+      data.typeLabel,
+      data.normalizedUserOptionLimit == 1
+          ? '单选'
+          : '最多 ${data.normalizedUserOptionLimit} 项',
+      if (data.deadlineDays != null) '${data.deadlineDays} 天后截止',
+    ].join(' · ');
+    return '<details open><summary>${_escapeHtml(title)}</summary><p>${_escapeHtml(metaText)}</p><ul data-hupu-node="ul">$optionItems</ul></details>';
+  }
+
+  String _renderUnsupportedPlaceholder(
+    BluefishUnsupportedPlaceholderEmbedData data,
+  ) {
+    final fallbackHtml = data.fallbackHtml?.trim();
+    if (fallbackHtml != null && fallbackHtml.isNotEmpty) {
+      return fallbackHtml;
+    }
+
+    final title = data.title.trim().isEmpty ? '暂不支持的内容块' : data.title.trim();
+    final label = title == '暂不支持的内容块'
+        ? '$title: ${data.normalizedOriginalType}'
+        : title;
+    final message = data.message.trim();
+    final titleHtml = '<p><em>[${_escapeHtml(label)}]</em></p>';
+    if (message.isEmpty) {
+      return titleHtml;
+    }
+    return '$titleHtml<p><em>${_escapeHtml(message)}</em></p>';
   }
 
   String _escapeHtml(String input) {
@@ -237,6 +341,26 @@ class HtmlExportService {
           continue;
         }
 
+        if (_isDiceNode(node)) {
+          flushInlineBuffer();
+          final diceNode = _normalizeDiceElement(node);
+          if (diceNode != null) {
+            normalized.add(diceNode);
+          } else {
+            normalized.add(ComposerNormalizedRichTextTextNode(node.outerHtml));
+          }
+          continue;
+        }
+
+        if (_isVoteNode(node)) {
+          flushInlineBuffer();
+          final voteNode = _normalizeVoteElement(node);
+          if (voteNode != null) {
+            normalized.add(voteNode);
+          }
+          continue;
+        }
+
         if (_isAlignmentWrapperNode(node)) {
           flushInlineBuffer();
           normalized.addAll(
@@ -289,6 +413,37 @@ class HtmlExportService {
 
     switch (tagName) {
       case 'p':
+        if (_paragraphContainsBlockChildren(element)) {
+          return _normalizeBlockNodes(
+            element.nodes,
+            inheritedAlignment:
+                _extractAlignment(element) ?? inheritedAlignment,
+          );
+        }
+        final paragraph = _buildParagraphFromInlineNodes(
+          element.nodes,
+          tagName: tagName,
+          alignment: _extractAlignment(element) ?? inheritedAlignment,
+          forceEmptyParagraph: true,
+        );
+        if (paragraph == null) {
+          return const <ComposerNormalizedRichTextNode>[];
+        }
+        if (paragraph.attributes.isEmpty) {
+          final splitAnchorParagraph = _splitAnchorOnlyParagraph(paragraph);
+          if (splitAnchorParagraph != null) {
+            return splitAnchorParagraph;
+          }
+        }
+        if (paragraph.attributes.isEmpty && paragraph.children.length == 1) {
+          final onlyChild = paragraph.children.single;
+          if (onlyChild is ComposerNormalizedRichTextElementNode &&
+              onlyChild.tagName == 'a' &&
+              onlyChild.attributes['data-hupu-node'] == 'cardLink') {
+            return <ComposerNormalizedRichTextNode>[onlyChild];
+          }
+        }
+        return <ComposerNormalizedRichTextNode>[paragraph];
       case 'h1':
       case 'h2':
       case 'h3':
@@ -303,22 +458,6 @@ class HtmlExportService {
         );
         if (paragraph == null) {
           return const <ComposerNormalizedRichTextNode>[];
-        }
-        if (tagName == 'p' && paragraph.attributes.isEmpty) {
-          final splitAnchorParagraph = _splitAnchorOnlyParagraph(paragraph);
-          if (splitAnchorParagraph != null) {
-            return splitAnchorParagraph;
-          }
-        }
-        if (tagName == 'p' &&
-            paragraph.attributes.isEmpty &&
-            paragraph.children.length == 1) {
-          final onlyChild = paragraph.children.single;
-          if (onlyChild is ComposerNormalizedRichTextElementNode &&
-              onlyChild.tagName == 'a' &&
-              onlyChild.attributes['data-hupu-node'] == 'cardLink') {
-            return <ComposerNormalizedRichTextNode>[onlyChild];
-          }
         }
         return <ComposerNormalizedRichTextNode>[paragraph];
       case 'ol':
@@ -336,6 +475,22 @@ class HtmlExportService {
         return <ComposerNormalizedRichTextNode>[
           if (_normalizeVideoElement(element) case final videoNode?) videoNode,
         ];
+      case bluefishDiceProtocolTagName:
+        return <ComposerNormalizedRichTextNode>[
+          _normalizeDiceElement(element) ??
+              ComposerNormalizedRichTextTextNode(element.outerHtml),
+        ];
+      case 'div':
+      case 'span':
+        if (_isVoteNode(element)) {
+          return <ComposerNormalizedRichTextNode>[
+            if (_normalizeVoteElement(element) case final voteNode?) voteNode,
+          ];
+        }
+        return _normalizeBlockNodes(
+          element.nodes,
+          inheritedAlignment: inheritedAlignment,
+        );
       case 'a':
         return <ComposerNormalizedRichTextNode>[
           if (_normalizeStandaloneAnchorElement(element)
@@ -488,6 +643,15 @@ class HtmlExportService {
           continue;
         }
 
+        if (_isDiceNode(node)) {
+          flushInlineBuffer(forceEmptyParagraph: false);
+          final diceNode = _normalizeDiceElement(node);
+          children.add(
+            diceNode ?? ComposerNormalizedRichTextTextNode(node.outerHtml),
+          );
+          continue;
+        }
+
         final tagName = node.localName?.toLowerCase();
         if (tagName == 'ol' || tagName == 'ul') {
           flushInlineBuffer(forceEmptyParagraph: false);
@@ -632,6 +796,10 @@ class HtmlExportService {
       }
 
       if (_isVideoNode(node)) {
+        continue;
+      }
+
+      if (_isDiceNode(node)) {
         continue;
       }
 
@@ -851,6 +1019,85 @@ class HtmlExportService {
     );
   }
 
+  ComposerNormalizedDiceNode? _normalizeDiceElement(html_dom.Element element) {
+    final tagName = element.localName?.toLowerCase();
+    if (tagName != bluefishDiceProtocolTagName) {
+      return null;
+    }
+
+    final diceData = BluefishDiceEmbedData.tryFromProtocolAttributes(
+      Map<String, String>.from(element.attributes),
+    );
+    if (diceData == null) {
+      return null;
+    }
+
+    return ComposerNormalizedDiceNode(data: diceData);
+  }
+
+  ComposerNormalizedVoteNode? _normalizeVoteElement(html_dom.Element element) {
+    final voteId = int.tryParse(
+      element.attributes['data-vote-id']?.trim() ?? '',
+    );
+    if (voteId == null || voteId <= 0) {
+      return null;
+    }
+
+    final parsedData = _parseVoteDataHupuData(
+      element.attributes['data-hupu-data']?.trim(),
+    );
+    return ComposerNormalizedVoteNode(
+      voteId: voteId,
+      title: parsedData.$1,
+      limit: parsedData.$2,
+      type: parsedData.$3,
+      choices: parsedData.$4,
+    );
+  }
+
+  (String, int, String, List<String>) _parseVoteDataHupuData(String? rawValue) {
+    final normalizedValue = rawValue?.trim();
+    if (normalizedValue == null || normalizedValue.isEmpty) {
+      return ('', 1, 'radio', const <String>[]);
+    }
+
+    try {
+      final decoded = html_parser
+          .parseFragment('<div data-hupu-data="$normalizedValue"></div>')
+          .children
+          .first
+          .attributes['data-hupu-data'];
+      if (decoded == null || decoded.trim().isEmpty) {
+        return ('', 1, 'radio', const <String>[]);
+      }
+
+      final payload = jsonDecode(decoded);
+      if (payload is! Map) {
+        return ('', 1, 'radio', const <String>[]);
+      }
+
+      final map = Map<String, dynamic>.from(payload);
+      final rawChoices = map['choices'];
+      final choices = rawChoices is List
+          ? rawChoices
+                .map((choice) => choice?.toString().trim() ?? '')
+                .where((choice) => choice.isNotEmpty)
+                .toList(growable: false)
+          : const <String>[];
+      final limit = (map['limit'] as num?)?.toInt() ?? 1;
+      final type = map['type']?.toString().trim() ?? 'radio';
+      final title = map['title']?.toString().trim() ?? '';
+      return (
+        title,
+        limit <= 0 ? 1 : limit,
+        type.isEmpty ? 'radio' : type,
+        choices,
+      );
+    } catch (_) {
+      return ('', 1, 'radio', const <String>[]);
+    }
+  }
+
   bool _isBlockLikeNode(html_dom.Element element) {
     final tagName = element.localName?.toLowerCase();
     if (tagName == null || tagName.isEmpty) {
@@ -862,6 +1109,7 @@ class HtmlExportService {
         tagName == 'ul' ||
         tagName == 'li' ||
         tagName == 'hr' ||
+        tagName == bluefishDiceProtocolTagName ||
         tagName == 'video' ||
         tagName == 'details' ||
         tagName == 'blockquote' ||
@@ -895,6 +1143,21 @@ class HtmlExportService {
         element.querySelector('video') != null;
   }
 
+  bool _isDiceNode(html_dom.Element element) {
+    return element.localName?.toLowerCase() == bluefishDiceProtocolTagName;
+  }
+
+  bool _isVoteNode(html_dom.Element element) {
+    final tagName = element.localName?.toLowerCase();
+    if (tagName == 'div' &&
+        element.attributes['data-hupu-node']?.trim() == 'vote') {
+      return true;
+    }
+
+    return tagName == 'span' &&
+        element.attributes['data-type']?.trim() == 'vote';
+  }
+
   bool _isAlignmentWrapperNode(html_dom.Element element) {
     final tagName = element.localName?.toLowerCase();
     if (tagName != 'span' && tagName != 'div') {
@@ -911,10 +1174,25 @@ class HtmlExportService {
     if (tagName != 'div' && tagName != 'span') {
       return false;
     }
-    if (_isImageNode(element) || _isVideoNode(element)) {
+    if (_isImageNode(element) ||
+        _isVideoNode(element) ||
+        _isDiceNode(element)) {
       return false;
     }
     return _hasDirectBlockChildren(element);
+  }
+
+  bool _paragraphContainsBlockChildren(html_dom.Element element) {
+    return element.nodes.any((node) {
+      if (node is! html_dom.Element) {
+        return false;
+      }
+
+      return _isImageNode(node) ||
+          _isVideoNode(node) ||
+          _isDiceNode(node) ||
+          _isBlockLikeNode(node);
+    });
   }
 
   bool _hasDirectBlockChildren(html_dom.Element element) {
@@ -929,8 +1207,10 @@ class HtmlExportService {
       return _isBlockLikeNode(node) ||
           _isImageNode(node) ||
           _isVideoNode(node) ||
+          _isDiceNode(node) ||
           tagName == 'a' ||
           tagName == 'img' ||
+          tagName == bluefishDiceProtocolTagName ||
           tagName == 'video';
     });
   }
@@ -958,7 +1238,39 @@ class HtmlExportService {
   }
 
   List<ComposerNormalizedRichTextNode>
-  _trimTrailingArtifactParagraphAfterDivider(
+  _trimArtifactParagraphAfterCardLinkEmbeds(
+    List<ComposerNormalizedRichTextNode> nodes,
+  ) {
+    if (nodes.length < 2) {
+      return nodes;
+    }
+
+    final output = <ComposerNormalizedRichTextNode>[];
+    for (var index = 0; index < nodes.length; index += 1) {
+      final node = nodes[index];
+      final previousNode = output.isEmpty ? null : output.last;
+      final hasFollowingNode = index + 1 < nodes.length;
+      final isEmptyParagraph =
+          node is ComposerNormalizedRichTextElementNode &&
+          node.tagName == 'p' &&
+          _isSemanticallyEmptyInlineChildren(node.children);
+      final previousIsCardLink =
+          previousNode is ComposerNormalizedRichTextElementNode &&
+          previousNode.tagName == 'a' &&
+          previousNode.attributes['data-hupu-node'] == 'cardLink';
+
+      if (isEmptyParagraph && previousIsCardLink && hasFollowingNode) {
+        continue;
+      }
+
+      output.add(node);
+    }
+
+    return output;
+  }
+
+  List<ComposerNormalizedRichTextNode>
+  _trimTrailingArtifactParagraphAfterTerminalEmbed(
     List<ComposerNormalizedRichTextNode> nodes,
   ) {
     if (nodes.length < 2) {
@@ -967,8 +1279,13 @@ class HtmlExportService {
 
     final lastNode = nodes.last;
     final previousNode = nodes[nodes.length - 2];
-    if (previousNode is! ComposerNormalizedRichTextElementNode ||
-        previousNode.tagName != 'hr') {
+    final previousIsTrimEligible =
+        previousNode is ComposerNormalizedDiceNode ||
+        (previousNode is ComposerNormalizedRichTextElementNode &&
+            (previousNode.tagName == 'hr' ||
+                (previousNode.tagName == 'a' &&
+                    previousNode.attributes['data-hupu-node'] == 'cardLink')));
+    if (!previousIsTrimEligible) {
       return nodes;
     }
     if (lastNode is! ComposerNormalizedRichTextElementNode ||
@@ -1235,11 +1552,12 @@ class HtmlExportService {
 
 class _ExportContext {
   final int detailsDepth;
+  final int? voteId;
 
-  const _ExportContext({this.detailsDepth = 0});
+  const _ExportContext({this.detailsDepth = 0, this.voteId});
 
   _ExportContext enterDetails() {
-    return _ExportContext(detailsDepth: detailsDepth + 1);
+    return _ExportContext(detailsDepth: detailsDepth + 1, voteId: voteId);
   }
 }
 

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -15,6 +16,7 @@ import '../services/composer/html_export_service.dart';
 import '../services/composer/json_v3_export_service.dart';
 import '../services/composer/pre_send_delta_post_processor.dart';
 import '../services/composer/thread_video_upload_service.dart';
+import '../services/composer/vote_crop_temp_file_service.dart';
 
 class RichTextComposerController extends ChangeNotifier {
   final ThreadVideoUploadService _videoUploadService;
@@ -24,6 +26,7 @@ class RichTextComposerController extends ChangeNotifier {
   final HtmlExportService _htmlExportService;
   final JsonV3ExportService _jsonV3ExportService;
   final PreSendDeltaPostProcessor _preSendDeltaPostProcessor;
+  final VoteCropTempFileService _voteCropTempFileService;
   final String _imageAttachmentLabelPrefix;
   final String _videoAttachmentLabel;
   final Duration _videoAttachmentDuration;
@@ -37,6 +40,7 @@ class RichTextComposerController extends ChangeNotifier {
   bool _isApplyingProgrammaticRichTextUpdate = false;
   bool _isNormalizingCollapsedSelection = false;
   bool _isDisposed = false;
+  _SubmitBuildSnapshot? _cachedSubmitBuildSnapshot;
 
   late final quill.QuillController _controller;
 
@@ -49,6 +53,7 @@ class RichTextComposerController extends ChangeNotifier {
     HtmlExportService? htmlExportService,
     JsonV3ExportService? jsonV3ExportService,
     PreSendDeltaPostProcessor? preSendDeltaPostProcessor,
+    VoteCropTempFileService? voteCropTempFileService,
     String imageAttachmentLabelPrefix = '图片',
     String videoAttachmentLabel = '视频草稿',
     Duration videoAttachmentDuration = const Duration(seconds: 42),
@@ -67,9 +72,11 @@ class RichTextComposerController extends ChangeNotifier {
        _htmlExportService = htmlExportService ?? const HtmlExportService(),
        _jsonV3ExportService =
            jsonV3ExportService ?? const JsonV3ExportService(),
-       _preSendDeltaPostProcessor =
-           preSendDeltaPostProcessor ??
-           const PassthroughPreSendDeltaPostProcessor(),
+       _preSendDeltaPostProcessor = _withDefaultDicePostProcessor(
+         preSendDeltaPostProcessor,
+       ),
+       _voteCropTempFileService =
+           voteCropTempFileService ?? const VoteCropTempFileService(),
        _imageAttachmentLabelPrefix = imageAttachmentLabelPrefix,
        _videoAttachmentLabel = videoAttachmentLabel,
        _videoAttachmentDuration = videoAttachmentDuration,
@@ -88,6 +95,12 @@ class RichTextComposerController extends ChangeNotifier {
   RichTextComposerContent get content => _content;
   String? get statusMessage => _statusMessage;
   bool get hasPublishableContent => _content.hasPublishableContent;
+  bool get hasPublishableContentExcludingVoteEmbeds =>
+      !isQuillDeltaMeaningfullyEmptyExcludingVoteEmbeds(_content.deltaJson) ||
+      _content.attachments.isNotEmpty;
+  BluefishVoteEmbedData? get voteEmbedData =>
+      _extractVoteEmbedData(_serializeControllerDelta());
+  bool get hasVoteEmbed => voteEmbedData != null;
 
   ComposerNormalizedRichTextDocument get previewDocument =>
       _htmlExportService.buildNormalizedRichTextDocument(_content.deltaJson);
@@ -102,51 +115,65 @@ class RichTextComposerController extends ChangeNotifier {
     return _content.copyWith(bodyHtml: previewHtml, clearBodyHtml: false);
   }
 
-  ComposerNormalizedRichTextDocument buildSubmitNormalizedDocument() {
-    return _buildSubmitNormalizedDocumentForContent(_content);
+  ComposerNormalizedRichTextDocument buildSubmitNormalizedDocument({
+    int? voteId,
+  }) {
+    return _buildSubmitSnapshotForContent(_content, voteId: voteId).document;
   }
 
   Future<ComposerNormalizedRichTextDocument>
-  buildSubmitNormalizedDocumentAsync() async {
+  buildSubmitNormalizedDocumentAsync({int? voteId}) async {
     prepareVideoAttachmentsForSubmit();
     await prepareImageAttachmentsForSubmit();
-    return buildSubmitNormalizedDocument();
+    return buildSubmitNormalizedDocument(voteId: voteId);
   }
 
-  RichTextComposerContent buildSubmitExportedContent() {
-    final bodyHtml = buildSubmitNormalizedDocument().toHtml();
+  RichTextComposerContent buildSubmitExportedContent({int? voteId}) {
+    final bodyHtml = _buildSubmitSnapshotForContent(
+      _content,
+      voteId: voteId,
+    ).document.toHtml();
     return _content.copyWith(bodyHtml: bodyHtml, clearBodyHtml: false);
   }
 
-  Future<RichTextComposerContent> buildSubmitExportedContentAsync() async {
+  Future<RichTextComposerContent> buildSubmitExportedContentAsync({
+    int? voteId,
+  }) async {
     prepareVideoAttachmentsForSubmit();
     await prepareImageAttachmentsForSubmit();
-    return buildSubmitExportedContent();
+    return buildSubmitExportedContent(voteId: voteId);
   }
 
-  String buildSubmitJsonV3({bool pretty = false}) {
+  String buildSubmitJsonV3({bool pretty = false, int? voteId}) {
     return _jsonV3ExportService.exportDocumentJson(
-      buildSubmitNormalizedDocument(),
+      _buildSubmitSnapshotForContent(_content, voteId: voteId).document,
       pretty: pretty,
     );
   }
 
-  Future<String> buildSubmitJsonV3Async({bool pretty = false}) async {
+  Future<String> buildSubmitJsonV3Async({
+    bool pretty = false,
+    int? voteId,
+  }) async {
     prepareVideoAttachmentsForSubmit();
     await prepareImageAttachmentsForSubmit();
-    return buildSubmitJsonV3(pretty: pretty);
+    return buildSubmitJsonV3(pretty: pretty, voteId: voteId);
   }
 
-  String buildSubmitContent() {
+  String buildSubmitContent({int? voteId}) {
     return _contentExportService.exportDocument(
-      buildSubmitNormalizedDocument(),
+      _buildSubmitSnapshotForContent(_content, voteId: voteId).document,
     );
   }
 
-  Future<String> buildSubmitContentAsync() async {
+  void resetSubmitBuildCache() {
+    _cachedSubmitBuildSnapshot = null;
+  }
+
+  Future<String> buildSubmitContentAsync({int? voteId}) async {
     prepareVideoAttachmentsForSubmit();
     await prepareImageAttachmentsForSubmit();
-    return buildSubmitContent();
+    return buildSubmitContent(voteId: voteId);
   }
 
   void prepareVideoAttachmentsForSubmit() {
@@ -288,9 +315,16 @@ class RichTextComposerController extends ChangeNotifier {
     setStatusMessage('图片已上传，正在生成发送内容。');
   }
 
-  ComposerNormalizedRichTextDocument _buildSubmitNormalizedDocumentForContent(
-    RichTextComposerContent content,
-  ) {
+  _SubmitBuildSnapshot _buildSubmitSnapshotForContent(
+    RichTextComposerContent content, {
+    int? voteId,
+  }) {
+    final cacheKey = _submitBuildCacheKey(content, voteId: voteId);
+    final cachedSnapshot = _cachedSubmitBuildSnapshot;
+    if (cachedSnapshot != null && cachedSnapshot.cacheKey == cacheKey) {
+      return cachedSnapshot;
+    }
+
     final processedDeltaJson =
         CompositePreSendDeltaPostProcessor(
           processors: <PreSendDeltaPostProcessor>[
@@ -304,9 +338,22 @@ class RichTextComposerController extends ChangeNotifier {
             attachments: content.attachments,
           ),
         );
-    return _htmlExportService.buildNormalizedRichTextDocument(
+    final document = _htmlExportService.buildNormalizedRichTextDocument(
       processedDeltaJson,
+      voteId: voteId,
     );
+    final snapshot = _SubmitBuildSnapshot(
+      cacheKey: cacheKey,
+      document: document,
+    );
+    _cachedSubmitBuildSnapshot = snapshot;
+    return snapshot;
+  }
+
+  String _submitBuildCacheKey(RichTextComposerContent content, {int? voteId}) {
+    return '${_deltaSignature(content.deltaJson)}|'
+        '${_attachmentSignature(content.attachments)}|'
+        '${voteId ?? ''}';
   }
 
   void setStatusMessage(String? value) {
@@ -333,6 +380,7 @@ class RichTextComposerController extends ChangeNotifier {
     }
 
     _content = nextContent;
+    resetSubmitBuildCache();
     if (reloadDocument) {
       _reloadController();
     }
@@ -344,6 +392,12 @@ class RichTextComposerController extends ChangeNotifier {
   void insertDetailsEmbed() {
     _insertBlockEmbedWithLineBreaks(
       BluefishDetailsEmbed(BluefishDetailsEmbedData.initial()),
+    );
+  }
+
+  void insertDiceEmbed() {
+    _insertBlockEmbedWithLineBreaks(
+      BluefishDiceEmbed(BluefishDiceEmbedData.initial()),
     );
   }
 
@@ -367,6 +421,26 @@ class RichTextComposerController extends ChangeNotifier {
     }
 
     return imagePayload.embedData;
+  }
+
+  Future<PickedComposerImage?> pickImageForVoteOption() async {
+    try {
+      final pickedImage = await _imagePickerService.pickImage();
+      if (_isDisposed) {
+        return null;
+      }
+      if (pickedImage == null) {
+        setStatusMessage('已取消选择投票图片。');
+        return null;
+      }
+      return pickedImage;
+    } catch (_) {
+      if (_isDisposed) {
+        return null;
+      }
+      setStatusMessage('选择投票图片失败，请稍后再试。');
+      return null;
+    }
   }
 
   Future<void> pickAndInsertVideoEmbed() async {
@@ -578,6 +652,14 @@ class RichTextComposerController extends ChangeNotifier {
     _replaceEmbed(offset, BluefishDetailsEmbed(data));
   }
 
+  void updateDiceEmbed(int offset, BluefishDiceEmbedData data) {
+    _replaceEmbed(offset, BluefishDiceEmbed(data));
+  }
+
+  void updateCardLinkEmbed(int offset, BluefishCardLinkEmbedData data) {
+    _replaceEmbed(offset, BluefishCardLinkEmbed(data));
+  }
+
   void updateImagePlaceholderEmbed(
     int offset,
     BluefishImagePlaceholderEmbedData data,
@@ -585,13 +667,87 @@ class RichTextComposerController extends ChangeNotifier {
     _replaceEmbed(offset, BluefishImagePlaceholderEmbed(data));
   }
 
+  void upsertVoteEmbed(BluefishVoteEmbedData data) {
+    _cleanupRemovedVoteCropFiles(previousData: voteEmbedData, nextData: data);
+    final offset = _findVoteEmbedOffset(_serializeControllerDelta());
+    if (offset == null) {
+      _insertBlockEmbedWithLineBreaks(BluefishVotePlaceholderEmbed(data));
+      return;
+    }
+
+    _replaceEmbed(offset, BluefishVotePlaceholderEmbed(data));
+  }
+
+  void removeVoteEmbed() {
+    final offset = _findVoteEmbedOffset(_serializeControllerDelta());
+    if (offset == null) {
+      return;
+    }
+
+    _cleanupRemovedVoteCropFiles(previousData: voteEmbedData, nextData: null);
+    _removeEmbedAtOffset(offset, cleanupVoteCrops: false);
+  }
+
   void removeEmbed(int offset) {
+    _removeEmbedAtOffset(offset);
+  }
+
+  Future<void> cleanupCurrentVoteCropFiles() {
+    return _voteCropTempFileService.deleteFiles(
+      _managedVoteCropPathsFromVoteData(voteEmbedData),
+    );
+  }
+
+  void _removeEmbedAtOffset(int offset, {bool cleanupVoteCrops = true}) {
+    if (cleanupVoteCrops) {
+      final voteData = _extractVoteEmbedDataAtOffset(
+        _serializeControllerDelta(),
+        offset,
+      );
+      if (voteData != null) {
+        _cleanupRemovedVoteCropFiles(previousData: voteData, nextData: null);
+      }
+    }
+
     _controller.replaceText(
       offset,
       1,
       '',
       TextSelection.collapsed(offset: offset),
     );
+  }
+
+  void _cleanupRemovedVoteCropFiles({
+    required BluefishVoteEmbedData? previousData,
+    required BluefishVoteEmbedData? nextData,
+  }) {
+    final previousPaths = _managedVoteCropPathsFromVoteData(previousData);
+    if (previousPaths.isEmpty) {
+      return;
+    }
+
+    final nextPaths = _managedVoteCropPathsFromVoteData(nextData);
+    final removedPaths = previousPaths.difference(nextPaths);
+    if (removedPaths.isEmpty) {
+      return;
+    }
+
+    unawaited(_voteCropTempFileService.deleteFiles(removedPaths));
+  }
+
+  Set<String> _managedVoteCropPathsFromVoteData(BluefishVoteEmbedData? data) {
+    if (data == null) {
+      return <String>{};
+    }
+
+    final paths = <String>{};
+    for (final option in data.options) {
+      final imageUrl = option.imageUrl?.trim();
+      if (_voteCropTempFileService.isManagedCropPath(imageUrl)) {
+        paths.add(imageUrl!);
+      }
+    }
+    return paths;
   }
 
   void removeAttachment(String attachmentId) {
@@ -807,6 +963,7 @@ class RichTextComposerController extends ChangeNotifier {
       attachments: nextAttachments,
       clearBodyHtml: true,
     );
+    resetSubmitBuildCache();
     if (!_isDisposed) {
       notifyListeners();
     }
@@ -902,12 +1059,18 @@ class RichTextComposerController extends ChangeNotifier {
           final embed = entry.value;
           final source = embed.sourceUrl?.trim();
           final sourcePath = (source == null || source.isEmpty) ? null : source;
+          final remoteUrl = _looksLikeRemoteMediaUrl(sourcePath)
+              ? sourcePath
+              : null;
           return ComposerAttachment(
             id: embed.attachmentId,
             type: ComposerAttachmentType.image,
-            uploadState: ComposerUploadState.pending,
+            uploadState: remoteUrl == null
+                ? ComposerUploadState.pending
+                : ComposerUploadState.uploaded,
             label: embed.label,
-            localPath: sourcePath,
+            localPath: remoteUrl == null ? sourcePath : null,
+            remoteUrl: remoteUrl,
             thumbnailUrl: sourcePath,
           );
         })
@@ -1227,6 +1390,75 @@ class RichTextComposerController extends ChangeNotifier {
     return null;
   }
 
+  int? _findVoteEmbedOffset(List<Map<String, dynamic>> deltaJson) {
+    var offset = 0;
+    for (final operation in deltaJson) {
+      final insert = operation['insert'];
+      if (insert is String) {
+        offset += insert.length;
+        continue;
+      }
+
+      if (insert is Map && insert.containsKey(bluefishVoteEmbedType)) {
+        return offset;
+      }
+
+      offset += 1;
+    }
+    return null;
+  }
+
+  BluefishVoteEmbedData? _extractVoteEmbedData(
+    List<Map<String, dynamic>> deltaJson,
+  ) {
+    for (final operation in deltaJson) {
+      final insert = operation['insert'];
+      if (insert is! Map || !insert.containsKey(bluefishVoteEmbedType)) {
+        continue;
+      }
+
+      try {
+        return BluefishVoteEmbedData.fromJsonString(
+          insert[bluefishVoteEmbedType].toString(),
+        );
+      } catch (_) {
+        return null;
+      }
+    }
+
+    return null;
+  }
+
+  BluefishVoteEmbedData? _extractVoteEmbedDataAtOffset(
+    List<Map<String, dynamic>> deltaJson,
+    int targetOffset,
+  ) {
+    var offset = 0;
+    for (final operation in deltaJson) {
+      final insert = operation['insert'];
+      if (insert is String) {
+        offset += insert.length;
+        continue;
+      }
+
+      if (offset == targetOffset &&
+          insert is Map &&
+          insert.containsKey(bluefishVoteEmbedType)) {
+        try {
+          return BluefishVoteEmbedData.fromJsonString(
+            insert[bluefishVoteEmbedType].toString(),
+          );
+        } catch (_) {
+          return null;
+        }
+      }
+
+      offset += 1;
+    }
+
+    return null;
+  }
+
   ComposerAttachment? _findAttachmentById(String attachmentId) {
     for (final attachment in _content.attachments) {
       if (attachment.id == attachmentId) {
@@ -1259,6 +1491,7 @@ class RichTextComposerController extends ChangeNotifier {
       attachments: nextAttachments,
       clearBodyHtml: true,
     );
+    resetSubmitBuildCache();
     if (notify && !_isDisposed) {
       notifyListeners();
     }
@@ -1412,6 +1645,44 @@ class RichTextComposerController extends ChangeNotifier {
       ..dispose();
     super.dispose();
   }
+}
+
+class _SubmitBuildSnapshot {
+  final String cacheKey;
+  final ComposerNormalizedRichTextDocument document;
+
+  const _SubmitBuildSnapshot({required this.cacheKey, required this.document});
+}
+
+PreSendDeltaPostProcessor _withDefaultDicePostProcessor(
+  PreSendDeltaPostProcessor? processor,
+) {
+  if (processor == null) {
+    return DiceRollDeltaPostProcessor();
+  }
+
+  if (_containsDicePostProcessor(processor)) {
+    return processor;
+  }
+
+  return CompositePreSendDeltaPostProcessor(
+    processors: <PreSendDeltaPostProcessor>[
+      processor,
+      DiceRollDeltaPostProcessor(),
+    ],
+  );
+}
+
+bool _containsDicePostProcessor(PreSendDeltaPostProcessor processor) {
+  if (processor is DiceRollDeltaPostProcessor) {
+    return true;
+  }
+
+  if (processor is CompositePreSendDeltaPostProcessor) {
+    return processor.processors.any(_containsDicePostProcessor);
+  }
+
+  return false;
 }
 
 int _composerIdCounter = 0;

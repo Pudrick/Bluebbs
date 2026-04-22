@@ -1,4 +1,5 @@
 import 'package:bluefish/models/private_message/private_message_detail.dart';
+import 'package:bluefish/router/app_link_handler.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
@@ -157,6 +158,7 @@ class PrivateMessageBody extends StatelessWidget {
         if (hasContent)
           HtmlWidget(
             message.content,
+            onTapUrl: (url) => handleSupportedAppLinkTap(context, url),
             textStyle: textTheme.bodyLarge?.copyWith(
               color: textColor,
               height: 1.5,

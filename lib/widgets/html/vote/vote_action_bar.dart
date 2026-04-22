@@ -3,12 +3,14 @@ import 'package:flutter/material.dart';
 class VoteActionBar extends StatelessWidget {
   final int selectedCount;
   final int optionLimit;
+  final bool isSubmitting;
   final VoidCallback? onSubmit;
 
   const VoteActionBar({
     super.key,
     required this.selectedCount,
     required this.optionLimit,
+    this.isSubmitting = false,
     required this.onSubmit,
   });
 
@@ -17,7 +19,11 @@ class VoteActionBar extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final clampedLimit = optionLimit < 1 ? 1 : optionLimit;
-    final helperText = selectedCount == 0 ? '请选择后再确认投票' : '确认后将提交当前选择';
+    final helperText = isSubmitting
+        ? '正在提交投票结果...'
+        : selectedCount == 0
+        ? '请选择后再确认投票'
+        : '确认后将提交当前选择';
 
     return Container(
       width: double.infinity,
@@ -51,9 +57,14 @@ class VoteActionBar extends StatelessWidget {
             ],
           );
           final button = FilledButton.icon(
-            onPressed: selectedCount > 0 ? onSubmit : null,
-            icon: const Icon(Icons.how_to_vote_rounded),
-            label: const Text('确认投票'),
+            onPressed: selectedCount > 0 && !isSubmitting ? onSubmit : null,
+            icon: isSubmitting
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2.2),
+                  )
+                : const Icon(Icons.how_to_vote_rounded),
+            label: Text(isSubmitting ? '提交中...' : '确认投票'),
           );
 
           if (compact) {

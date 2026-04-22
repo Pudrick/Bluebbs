@@ -4,11 +4,18 @@ import 'package:flutter_quill/flutter_quill.dart' as quill;
 import '../../models/composer/composer_attachment.dart';
 import '../../models/composer/quill_embed_models.dart';
 import '../../models/composer/quill_draft_utils.dart';
+import 'card_link_embed_card.dart';
+import 'dice_embed_card.dart';
 import 'details_embed_card.dart';
+import 'unsupported_embed_card.dart';
 import 'video_placeholder_embed_card.dart';
+import 'vote_placeholder_embed_card.dart';
 
 typedef DetailsEmbedUpdate =
     void Function(int offset, BluefishDetailsEmbedData data);
+typedef DiceEmbedUpdate = void Function(int offset, BluefishDiceEmbedData data);
+typedef CardLinkEmbedUpdate =
+    void Function(int offset, BluefishCardLinkEmbedData data);
 typedef ImagePlaceholderEmbedUpdate =
     void Function(int offset, BluefishImagePlaceholderEmbedData data);
 
@@ -16,6 +23,8 @@ class QuillComposerEditor extends StatefulWidget {
   final quill.QuillController controller;
   final String placeholder;
   final DetailsEmbedUpdate onDetailsEmbedChanged;
+  final DiceEmbedUpdate onDiceEmbedChanged;
+  final CardLinkEmbedUpdate onCardLinkEmbedChanged;
   final DetailsEmbedImagePicker? onDetailsEmbedPickBodyImage;
   final ImagePlaceholderEmbedUpdate onImagePlaceholderChanged;
   final ComposerAttachment? Function(String attachmentId)? attachmentById;
@@ -26,6 +35,8 @@ class QuillComposerEditor extends StatefulWidget {
     required this.controller,
     required this.placeholder,
     required this.onDetailsEmbedChanged,
+    required this.onDiceEmbedChanged,
+    required this.onCardLinkEmbedChanged,
     this.onDetailsEmbedPickBodyImage,
     required this.onImagePlaceholderChanged,
     this.attachmentById,
@@ -50,6 +61,10 @@ class _QuillComposerEditorState extends State<QuillComposerEditor> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final unknownEmbedBuilder = UnsupportedEmbedBuilder(
+      readOnly: false,
+      onRemoved: widget.onEmbedRemoved,
+    );
 
     return Container(
       width: double.infinity,
@@ -80,6 +95,16 @@ class _QuillComposerEditorState extends State<QuillComposerEditor> {
               onPickBodyImage: widget.onDetailsEmbedPickBodyImage,
               onRemoved: widget.onEmbedRemoved,
             ),
+            _DiceEmbedBuilder(
+              focusNode: _focusNode,
+              onChanged: widget.onDiceEmbedChanged,
+              onRemoved: widget.onEmbedRemoved,
+            ),
+            _CardLinkEmbedBuilder(
+              focusNode: _focusNode,
+              onChanged: widget.onCardLinkEmbedChanged,
+              onRemoved: widget.onEmbedRemoved,
+            ),
             _ImagePlaceholderEmbedBuilder(
               focusNode: _focusNode,
               onChanged: widget.onImagePlaceholderChanged,
@@ -90,7 +115,13 @@ class _QuillComposerEditorState extends State<QuillComposerEditor> {
               attachmentById: widget.attachmentById,
               onRemoved: widget.onEmbedRemoved,
             ),
+            _VotePlaceholderEmbedBuilder(
+              focusNode: _focusNode,
+              onRemoved: widget.onEmbedRemoved,
+            ),
+            unknownEmbedBuilder,
           ],
+          unknownEmbedBuilder: unknownEmbedBuilder,
         ),
       ),
     );
@@ -275,6 +306,84 @@ class _BlockBoundaryTapTarget extends StatelessWidget {
   }
 }
 
+class _DiceEmbedBuilder extends quill.EmbedBuilder {
+  final FocusNode focusNode;
+  final DiceEmbedUpdate onChanged;
+  final ValueChanged<int> onRemoved;
+
+  const _DiceEmbedBuilder({
+    required this.focusNode,
+    required this.onChanged,
+    required this.onRemoved,
+  });
+
+  @override
+  String get key => bluefishDiceEmbedType;
+
+  @override
+  Widget build(BuildContext context, quill.EmbedContext embedContext) {
+    final data = BluefishDiceEmbedData.fromJsonString(
+      embedContext.node.value.data as String,
+    );
+    final documentOffset = embedContext.node.documentOffset;
+
+    void updateBoundarySelection(TextSelection selection) {
+      focusNode.requestFocus();
+      embedContext.controller.updateSelection(
+        selection,
+        quill.ChangeSource.local,
+      );
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (embedContext.readOnly)
+          const SizedBox(height: 6)
+        else
+          _BlockBoundaryTapTarget(
+            key: ValueKey('dice_embed_before_zone_$documentOffset'),
+            gestureKey: ValueKey('dice_embed_before_gesture_$documentOffset'),
+            onTap: () {
+              updateBoundarySelection(
+                collapsedSelectionBeforeBlockEmbed(
+                  plainText: embedContext.controller.document.toPlainText(),
+                  embedOffset: documentOffset,
+                ),
+              );
+            },
+          ),
+        DiceEmbedCard(
+          data: data,
+          readOnly: embedContext.readOnly,
+          onChanged: (nextData) {
+            onChanged(documentOffset, nextData);
+          },
+          onRemove: embedContext.readOnly
+              ? null
+              : () => onRemoved(documentOffset),
+        ),
+        if (embedContext.readOnly)
+          const SizedBox(height: 6)
+        else
+          _BlockBoundaryTapTarget(
+            key: ValueKey('dice_embed_after_zone_$documentOffset'),
+            gestureKey: ValueKey('dice_embed_after_gesture_$documentOffset'),
+            onTap: () {
+              updateBoundarySelection(
+                collapsedSelectionAfterBlockEmbed(
+                  plainText: embedContext.controller.document.toPlainText(),
+                  embedOffset: documentOffset,
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+}
+
 class _DividerEmbedCard extends StatelessWidget {
   final bool readOnly;
   final VoidCallback? onRemove;
@@ -322,6 +431,88 @@ class _DividerEmbedCard extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+class _CardLinkEmbedBuilder extends quill.EmbedBuilder {
+  final FocusNode focusNode;
+  final CardLinkEmbedUpdate onChanged;
+  final ValueChanged<int> onRemoved;
+
+  const _CardLinkEmbedBuilder({
+    required this.focusNode,
+    required this.onChanged,
+    required this.onRemoved,
+  });
+
+  @override
+  String get key => bluefishCardLinkEmbedType;
+
+  @override
+  Widget build(BuildContext context, quill.EmbedContext embedContext) {
+    final data = BluefishCardLinkEmbedData.fromJsonString(
+      embedContext.node.value.data as String,
+    );
+    final documentOffset = embedContext.node.documentOffset;
+
+    void updateBoundarySelection(TextSelection selection) {
+      focusNode.requestFocus();
+      embedContext.controller.updateSelection(
+        selection,
+        quill.ChangeSource.local,
+      );
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (embedContext.readOnly)
+          const SizedBox(height: 6)
+        else
+          _BlockBoundaryTapTarget(
+            key: ValueKey('card_link_embed_before_zone_$documentOffset'),
+            gestureKey: ValueKey(
+              'card_link_embed_before_gesture_$documentOffset',
+            ),
+            onTap: () {
+              updateBoundarySelection(
+                collapsedSelectionBeforeBlockEmbed(
+                  plainText: embedContext.controller.document.toPlainText(),
+                  embedOffset: documentOffset,
+                ),
+              );
+            },
+          ),
+        CardLinkEmbedCard(
+          data: data,
+          readOnly: embedContext.readOnly,
+          onChanged: (nextData) {
+            onChanged(documentOffset, nextData);
+          },
+          onRemove: embedContext.readOnly
+              ? null
+              : () => onRemoved(documentOffset),
+        ),
+        if (embedContext.readOnly)
+          const SizedBox(height: 6)
+        else
+          _BlockBoundaryTapTarget(
+            key: ValueKey('card_link_embed_after_zone_$documentOffset'),
+            gestureKey: ValueKey(
+              'card_link_embed_after_gesture_$documentOffset',
+            ),
+            onTap: () {
+              updateBoundarySelection(
+                collapsedSelectionAfterBlockEmbed(
+                  plainText: embedContext.controller.document.toPlainText(),
+                  embedOffset: documentOffset,
+                ),
+              );
+            },
+          ),
+      ],
     );
   }
 }
@@ -467,6 +658,79 @@ class _VideoPlaceholderEmbedBuilder extends quill.EmbedBuilder {
           _BlockBoundaryTapTarget(
             key: ValueKey('video_embed_after_zone_$documentOffset'),
             gestureKey: ValueKey('video_embed_after_gesture_$documentOffset'),
+            onTap: () {
+              updateBoundarySelection(
+                collapsedSelectionAfterBlockEmbed(
+                  plainText: embedContext.controller.document.toPlainText(),
+                  embedOffset: documentOffset,
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+}
+
+class _VotePlaceholderEmbedBuilder extends quill.EmbedBuilder {
+  final FocusNode focusNode;
+  final ValueChanged<int> onRemoved;
+
+  const _VotePlaceholderEmbedBuilder({
+    required this.focusNode,
+    required this.onRemoved,
+  });
+
+  @override
+  String get key => bluefishVoteEmbedType;
+
+  @override
+  Widget build(BuildContext context, quill.EmbedContext embedContext) {
+    final data = BluefishVoteEmbedData.fromJsonString(
+      embedContext.node.value.data as String,
+    );
+    final documentOffset = embedContext.node.documentOffset;
+
+    void updateBoundarySelection(TextSelection selection) {
+      focusNode.requestFocus();
+      embedContext.controller.updateSelection(
+        selection,
+        quill.ChangeSource.local,
+      );
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (embedContext.readOnly)
+          const SizedBox(height: 6)
+        else
+          _BlockBoundaryTapTarget(
+            key: ValueKey('vote_embed_before_zone_$documentOffset'),
+            gestureKey: ValueKey('vote_embed_before_gesture_$documentOffset'),
+            onTap: () {
+              updateBoundarySelection(
+                collapsedSelectionBeforeBlockEmbed(
+                  plainText: embedContext.controller.document.toPlainText(),
+                  embedOffset: documentOffset,
+                ),
+              );
+            },
+          ),
+        VotePlaceholderEmbedCard(
+          data: data,
+          readOnly: embedContext.readOnly,
+          onRemove: embedContext.readOnly
+              ? null
+              : () => onRemoved(documentOffset),
+        ),
+        if (embedContext.readOnly)
+          const SizedBox(height: 6)
+        else
+          _BlockBoundaryTapTarget(
+            key: ValueKey('vote_embed_after_zone_$documentOffset'),
+            gestureKey: ValueKey('vote_embed_after_gesture_$documentOffset'),
             onTap: () {
               updateBoundarySelection(
                 collapsedSelectionAfterBlockEmbed(

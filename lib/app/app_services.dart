@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bluefish/data/local/app_database.dart';
 import 'package:bluefish/network/http_client.dart';
 import 'package:bluefish/services/composer/video_upload_config_service.dart';
+import 'package:bluefish/services/composer/vote_crop_temp_file_service.dart';
 import 'package:bluefish/services/media/media_save_service.dart';
 import 'package:bluefish/services/message/message_follower_list_service.dart';
 import 'package:bluefish/services/message/unread_message_schema_service.dart';
@@ -109,6 +110,7 @@ class AppServices {
         onError: (_, __) {},
       ),
     );
+    unawaited(const VoteCropTempFileService().cleanupExpiredFiles());
 
     return AppServices._(
       appDatabase: appDatabase,

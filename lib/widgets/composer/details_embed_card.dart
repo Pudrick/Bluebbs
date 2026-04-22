@@ -8,8 +8,13 @@ import '../../models/app_settings.dart';
 import '../../models/composer/quill_embed_models.dart';
 import '../../viewModels/app_settings_view_model.dart';
 import '../common/bluefish_shrinkable_image.dart';
+import 'card_link_embed_card.dart';
 import 'composer_image_preview_provider.dart';
+import 'dice_embed_card.dart';
 import 'quill_composer_toolbar.dart';
+import 'unsupported_embed_card.dart';
+import 'video_placeholder_embed_card.dart';
+import 'vote_placeholder_embed_card.dart';
 
 typedef DetailsEmbedImagePicker =
     Future<BluefishImagePlaceholderEmbedData?> Function();
@@ -84,6 +89,13 @@ class _DetailsEmbedCardState extends State<DetailsEmbedCard> {
       );
     }
 
+    void insertBodyDice() {
+      _insertBlockEmbedWithLineBreaks(
+        controller: bodyController,
+        embed: BluefishDiceEmbed(BluefishDiceEmbedData.initial()),
+      );
+    }
+
     final nextData = await showModalBottomSheet<BluefishDetailsEmbedData>(
       context: context,
       isScrollControlled: true,
@@ -124,7 +136,7 @@ class _DetailsEmbedCardState extends State<DetailsEmbedCard> {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  '折叠内容（支持富文本、颜色、图片等）',
+                  '折叠内容（支持富文本、图片、骰子等，历史视频或投票内容会安全保留）',
                   style: textTheme.bodySmall?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                   ),
@@ -134,6 +146,7 @@ class _DetailsEmbedCardState extends State<DetailsEmbedCard> {
                   controller: bodyController,
                   onInsertDivider: insertBodyDivider,
                   onInsertImagePlaceholder: insertBodyImage,
+                  onInsertDice: insertBodyDice,
                 ),
                 const SizedBox(height: 12),
                 Expanded(
@@ -152,14 +165,19 @@ class _DetailsEmbedCardState extends State<DetailsEmbedCard> {
                       focusNode: bodyFocusNode,
                       scrollController: bodyScrollController,
                       controller: bodyController,
-                      config: const quill.QuillEditorConfig(
-                        padding: EdgeInsets.all(12),
+                      config: quill.QuillEditorConfig(
+                        padding: const EdgeInsets.all(12),
                         placeholder: '输入折叠内容',
                         scrollable: true,
-                        embedBuilders: [
-                          _DetailsBodyDividerEmbedBuilder(readOnly: false),
-                          _DetailsBodyImageEmbedBuilder(readOnly: false),
-                        ],
+                        embedBuilders: _buildDetailsBodyEmbedBuilders(
+                          readOnly: false,
+                          fallbackBuilder: const UnsupportedEmbedBuilder(
+                            readOnly: false,
+                          ),
+                        ),
+                        unknownEmbedBuilder: const UnsupportedEmbedBuilder(
+                          readOnly: false,
+                        ),
                       ),
                     ),
                   ),
@@ -450,17 +468,34 @@ class _DetailsBodyPreviewState extends State<_DetailsBodyPreview> {
         focusNode: _focusNode,
         scrollController: _scrollController,
         controller: _controller,
-        config: const quill.QuillEditorConfig(
+        config: quill.QuillEditorConfig(
           scrollable: false,
           padding: EdgeInsets.zero,
-          embedBuilders: [
-            _DetailsBodyDividerEmbedBuilder(readOnly: true),
-            _DetailsBodyImageEmbedBuilder(readOnly: true),
-          ],
+          embedBuilders: _buildDetailsBodyEmbedBuilders(
+            readOnly: true,
+            fallbackBuilder: const UnsupportedEmbedBuilder(readOnly: true),
+          ),
+          unknownEmbedBuilder: const UnsupportedEmbedBuilder(readOnly: true),
         ),
       ),
     );
   }
+}
+
+List<quill.EmbedBuilder> _buildDetailsBodyEmbedBuilders({
+  required bool readOnly,
+  required UnsupportedEmbedBuilder fallbackBuilder,
+}) {
+  return <quill.EmbedBuilder>[
+    _DetailsBodyDividerEmbedBuilder(readOnly: readOnly),
+    _DetailsBodyDiceEmbedBuilder(readOnly: readOnly),
+    _DetailsBodyCardLinkEmbedBuilder(readOnly: readOnly),
+    _DetailsBodyImageEmbedBuilder(readOnly: readOnly),
+    _DetailsBodyVideoEmbedBuilder(readOnly: readOnly),
+    _DetailsBodyVoteEmbedBuilder(readOnly: readOnly),
+    _DetailsBodyNestedDetailsEmbedBuilder(readOnly: readOnly),
+    fallbackBuilder,
+  ];
 }
 
 class _DetailsBodyDividerEmbedBuilder extends quill.EmbedBuilder {
@@ -526,6 +561,98 @@ class _DetailsBodyDividerEmbedBuilder extends quill.EmbedBuilder {
   }
 }
 
+class _DetailsBodyDiceEmbedBuilder extends quill.EmbedBuilder {
+  final bool readOnly;
+
+  const _DetailsBodyDiceEmbedBuilder({required this.readOnly});
+
+  @override
+  String get key => bluefishDiceEmbedType;
+
+  @override
+  Widget build(BuildContext context, quill.EmbedContext embedContext) {
+    final data = BluefishDiceEmbedData.fromJsonString(
+      embedContext.node.value.data as String,
+    );
+    final documentOffset = embedContext.node.documentOffset;
+    final isReadOnly = readOnly || embedContext.readOnly;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: DiceEmbedCard(
+        data: data,
+        readOnly: isReadOnly,
+        onChanged: isReadOnly
+            ? null
+            : (nextData) {
+                embedContext.controller.replaceText(
+                  documentOffset,
+                  1,
+                  BluefishDiceEmbed(nextData),
+                  TextSelection.collapsed(offset: documentOffset + 1),
+                );
+              },
+        onRemove: isReadOnly
+            ? null
+            : () {
+                embedContext.controller.replaceText(
+                  documentOffset,
+                  1,
+                  '',
+                  TextSelection.collapsed(offset: documentOffset),
+                );
+              },
+      ),
+    );
+  }
+}
+
+class _DetailsBodyCardLinkEmbedBuilder extends quill.EmbedBuilder {
+  final bool readOnly;
+
+  const _DetailsBodyCardLinkEmbedBuilder({required this.readOnly});
+
+  @override
+  String get key => bluefishCardLinkEmbedType;
+
+  @override
+  Widget build(BuildContext context, quill.EmbedContext embedContext) {
+    final data = BluefishCardLinkEmbedData.fromJsonString(
+      embedContext.node.value.data as String,
+    );
+    final documentOffset = embedContext.node.documentOffset;
+    final isReadOnly = readOnly || embedContext.readOnly;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: CardLinkEmbedCard(
+        data: data,
+        readOnly: isReadOnly,
+        onChanged: isReadOnly
+            ? null
+            : (nextData) {
+                embedContext.controller.replaceText(
+                  documentOffset,
+                  1,
+                  BluefishCardLinkEmbed(nextData),
+                  TextSelection.collapsed(offset: documentOffset + 1),
+                );
+              },
+        onRemove: isReadOnly
+            ? null
+            : () {
+                embedContext.controller.replaceText(
+                  documentOffset,
+                  1,
+                  '',
+                  TextSelection.collapsed(offset: documentOffset),
+                );
+              },
+      ),
+    );
+  }
+}
+
 class _DetailsBodyImageEmbedBuilder extends quill.EmbedBuilder {
   final bool readOnly;
 
@@ -557,6 +684,116 @@ class _DetailsBodyImageEmbedBuilder extends quill.EmbedBuilder {
                   TextSelection.collapsed(offset: documentOffset + 1),
                 );
               },
+        onRemove: isReadOnly
+            ? null
+            : () {
+                embedContext.controller.replaceText(
+                  documentOffset,
+                  1,
+                  '',
+                  TextSelection.collapsed(offset: documentOffset),
+                );
+              },
+      ),
+    );
+  }
+}
+
+class _DetailsBodyVideoEmbedBuilder extends quill.EmbedBuilder {
+  final bool readOnly;
+
+  const _DetailsBodyVideoEmbedBuilder({required this.readOnly});
+
+  @override
+  String get key => bluefishVideoPlaceholderEmbedType;
+
+  @override
+  Widget build(BuildContext context, quill.EmbedContext embedContext) {
+    final data = BluefishVideoPlaceholderEmbedData.fromJsonString(
+      embedContext.node.value.data as String,
+    );
+    final documentOffset = embedContext.node.documentOffset;
+    final isReadOnly = readOnly || embedContext.readOnly;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: VideoPlaceholderEmbedCard(
+        data: data,
+        attachment: null,
+        readOnly: isReadOnly,
+        onRemove: isReadOnly
+            ? null
+            : () {
+                embedContext.controller.replaceText(
+                  documentOffset,
+                  1,
+                  '',
+                  TextSelection.collapsed(offset: documentOffset),
+                );
+              },
+      ),
+    );
+  }
+}
+
+class _DetailsBodyVoteEmbedBuilder extends quill.EmbedBuilder {
+  final bool readOnly;
+
+  const _DetailsBodyVoteEmbedBuilder({required this.readOnly});
+
+  @override
+  String get key => bluefishVoteEmbedType;
+
+  @override
+  Widget build(BuildContext context, quill.EmbedContext embedContext) {
+    final data = BluefishVoteEmbedData.fromJsonString(
+      embedContext.node.value.data as String,
+    );
+    final documentOffset = embedContext.node.documentOffset;
+    final isReadOnly = readOnly || embedContext.readOnly;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: VotePlaceholderEmbedCard(
+        data: data,
+        readOnly: isReadOnly,
+        onRemove: isReadOnly
+            ? null
+            : () {
+                embedContext.controller.replaceText(
+                  documentOffset,
+                  1,
+                  '',
+                  TextSelection.collapsed(offset: documentOffset),
+                );
+              },
+      ),
+    );
+  }
+}
+
+class _DetailsBodyNestedDetailsEmbedBuilder extends quill.EmbedBuilder {
+  final bool readOnly;
+
+  const _DetailsBodyNestedDetailsEmbedBuilder({required this.readOnly});
+
+  @override
+  String get key => bluefishDetailsEmbedType;
+
+  @override
+  Widget build(BuildContext context, quill.EmbedContext embedContext) {
+    final documentOffset = embedContext.node.documentOffset;
+    final isReadOnly = readOnly || embedContext.readOnly;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: UnsupportedEmbedCard(
+        data: const BluefishUnsupportedPlaceholderEmbedData(
+          originalType: bluefishDetailsEmbedType,
+          title: '暂不支持嵌套折叠说明',
+          message: '折叠说明内的折叠说明暂时只保留原始内容，不支持继续递归编辑。',
+        ),
+        readOnly: isReadOnly,
         onRemove: isReadOnly
             ? null
             : () {
@@ -703,7 +940,7 @@ class ImagePlaceholderEmbedCard extends StatelessWidget {
                           key: const ValueKey('composer-image-preview'),
                           image: imageProvider,
                           fit: BoxFit.contain,
-                          alignment: Alignment.center,
+                          alignment: Alignment.centerLeft,
                           errorBuilder: (context, error, stackTrace) {
                             return _ComposerImageFallback(
                               label: data.label,

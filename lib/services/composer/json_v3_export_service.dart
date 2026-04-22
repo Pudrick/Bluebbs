@@ -42,6 +42,32 @@ class JsonV3ExportService {
       return const <Map<String, dynamic>>[];
     }
 
+    if (node is ComposerNormalizedVoteNode) {
+      return <Map<String, dynamic>>[
+        <String, dynamic>{
+          'type': 'vote',
+          'attrs': <String, dynamic>{
+            'voteId': node.voteId,
+            'limit': node.limit,
+            'title': node.title,
+            'type': node.type,
+            'choices': node.choices,
+            'data-hupu-data': null,
+          },
+        },
+      ];
+    }
+
+    if (node is ComposerNormalizedDiceNode) {
+      return <Map<String, dynamic>>[
+        _buildParagraphNode(
+          content: <Map<String, dynamic>>[
+            _buildTextNode(node.data.toProtocolString()),
+          ],
+        ),
+      ];
+    }
+
     if (node is ComposerNormalizedRichTextTextNode) {
       if (node.text.trim().isEmpty) {
         return const <Map<String, dynamic>>[];

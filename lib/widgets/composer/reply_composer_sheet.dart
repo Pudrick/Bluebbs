@@ -10,14 +10,18 @@ import '../../models/composer/thread_draft.dart';
 import '../../network/http_client.dart';
 import '../../services/composer/composer_image_picker_service.dart';
 import '../../services/composer/composer_image_upload_service.dart';
+import '../../services/composer/thread_publish_service.dart';
 import '../../services/composer/video_upload_config_service.dart';
-import 'package:bluefish/services/composer/thread_publish_service.dart';
 import 'package:bluefish/services/composer/thread_video_upload_service.dart';
+import '../../services/composer/vote_crop_temp_file_service.dart';
+import '../../services/vote/vote_create_service.dart';
 import '../../utils/floating_snack_bar.dart';
 import '../../viewModels/rich_text_composer_controller.dart';
 import 'composer_accessory_panel.dart';
 import 'quill_composer_editor.dart';
 import 'quill_composer_toolbar.dart';
+import 'vote_compose_panel.dart';
+import 'vote_square_crop_page.dart';
 
 const Duration replyComposerSheetTransitionDuration = Duration(
   milliseconds: 220,
@@ -73,6 +77,10 @@ Future<ReplyComposerSubmitResult?> showReplyComposerSheet({
   bool closeOnSubmit = true,
   ComposerImagePickerService? imagePickerService,
   ComposerImageUploadService? imageUploadService,
+  VoteCreateService? voteCreateService,
+  VoteComposeImageCropper? voteImageCropper,
+  VoteCropTempFileService voteCropTempFileService =
+      const VoteCropTempFileService(),
 }) {
   return showGeneralDialog<ReplyComposerSubmitResult>(
     context: context,
@@ -99,6 +107,9 @@ Future<ReplyComposerSubmitResult?> showReplyComposerSheet({
         closeOnSubmit: closeOnSubmit,
         imagePickerService: imagePickerService,
         imageUploadService: imageUploadService,
+        voteCreateService: voteCreateService,
+        voteImageCropper: voteImageCropper,
+        voteCropTempFileService: voteCropTempFileService,
       );
     },
   );
@@ -116,6 +127,9 @@ class ReplyComposerSheet extends StatefulWidget {
   final bool closeOnSubmit;
   final ComposerImagePickerService? imagePickerService;
   final ComposerImageUploadService? imageUploadService;
+  final VoteCreateService? voteCreateService;
+  final VoteComposeImageCropper? voteImageCropper;
+  final VoteCropTempFileService voteCropTempFileService;
 
   const ReplyComposerSheet({
     super.key,
@@ -130,6 +144,9 @@ class ReplyComposerSheet extends StatefulWidget {
     this.closeOnSubmit = true,
     this.imagePickerService,
     this.imageUploadService,
+    this.voteCreateService,
+    this.voteImageCropper,
+    this.voteCropTempFileService = const VoteCropTempFileService(),
   });
 
   @override
@@ -151,28 +168,39 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
   late final RichTextComposerController _composer;
   bool _isSubmitting = false;
   late final ThreadPublishService _publishService;
+  late final VoteCreateService _voteCreateService;
   late final AnimationController _fullscreenController;
   late final AnimationController _dismissOffsetController;
   final GlobalKey<ScaffoldMessengerState> _localScaffoldMessengerKey =
       GlobalKey<ScaffoldMessengerState>();
+  ThreadVoteDraft? _voteDraft;
+  int? _createdVoteId;
 
-  ReplyDraft get _draft => ReplyDraft.fromComposerContent(_composer.content);
+  ReplyDraft get _draft => ReplyDraft.fromComposerContent(
+    _composer.content,
+    voteDraft: _voteDraft,
+    createdVoteId: _createdVoteId,
+  );
 
   @override
   void initState() {
     super.initState();
     _publishService = _buildDefaultPublishService();
+    _voteCreateService =
+        widget.voteCreateService ?? _buildDefaultVoteCreateService();
     _composer = RichTextComposerController(
       videoUploadService: _buildDefaultVideoUploadService(),
       imagePickerService: widget.imagePickerService,
       imageUploadService:
           widget.imageUploadService ?? _buildDefaultImageUploadService(),
+      voteCropTempFileService: widget.voteCropTempFileService,
       imageAttachmentLabelPrefix: '回复图片',
       videoAttachmentLabel: '回复视频',
       videoUploadStartedMessage: '正在选择并上传回复视频。',
       videoUploadReadyMessage: '回复视频已上传，可随回复一起发送。',
       videoUploadFailedMessage: '回复视频上传失败。',
     )..addListener(_handleComposerChanged);
+    _syncVoteDraftFromEmbed();
     _fullscreenController = AnimationController(
       vsync: this,
       duration: _sheetSnapDuration,
@@ -194,11 +222,16 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
     if (!mounted) {
       return;
     }
+    _syncVoteDraftFromEmbed();
     setState(() {});
   }
 
   void _insertDetailsEmbed() {
     _composer.insertDetailsEmbed();
+  }
+
+  void _insertDiceEmbed() {
+    _composer.insertDiceEmbed();
   }
 
   Future<void> _pickAndInsertImage() {
@@ -215,6 +248,14 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
 
   void _updateDetailsEmbed(int offset, BluefishDetailsEmbedData data) {
     _composer.updateDetailsEmbed(offset, data);
+  }
+
+  void _updateDiceEmbed(int offset, BluefishDiceEmbedData data) {
+    _composer.updateDiceEmbed(offset, data);
+  }
+
+  void _updateCardLinkEmbed(int offset, BluefishCardLinkEmbedData data) {
+    _composer.updateCardLinkEmbed(offset, data);
   }
 
   void _updateImagePlaceholderEmbed(
@@ -242,8 +283,24 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
     showFloatingSnackBarWithMessenger(context, messenger, message);
   }
 
+  void _syncVoteDraftFromEmbed() {
+    final embedData = _composer.voteEmbedData;
+    final nextDraft = embedData == null
+        ? null
+        : ThreadVoteDraft.fromEmbedData(embedData);
+    final currentSignature = _voteDraft?.configurationSignature;
+    final nextSignature = nextDraft?.configurationSignature;
+    if (currentSignature == nextSignature) {
+      _voteDraft = nextDraft;
+      return;
+    }
+
+    _voteDraft = nextDraft;
+    _createdVoteId = null;
+  }
+
   Future<void> _submit() async {
-    if (_isSubmitting || !_composer.hasPublishableContent) {
+    if (_isSubmitting || !_composer.hasPublishableContentExcludingVoteEmbeds) {
       _composer.setStatusMessage('回复草稿还没有可发送内容。');
       return;
     }
@@ -254,12 +311,29 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
     _composer.clearStatusMessage();
 
     try {
-      await _composer.prepareImageAttachmentsForSubmit();
+      var currentVoteDraft = _voteDraft;
+      if (currentVoteDraft != null &&
+          (_createdVoteId == null || _createdVoteId! <= 0)) {
+        _composer.setStatusMessage('正在创建投票并上传配图。');
+        final voteResult = await _voteCreateService.createVote(
+          currentVoteDraft,
+        );
+        _voteDraft = voteResult.draft;
+        _createdVoteId = voteResult.voteId;
+        currentVoteDraft = voteResult.draft;
+      }
+
+      _composer.resetSubmitBuildCache();
+      final submitContent = await _composer.buildSubmitExportedContentAsync(
+        voteId: _createdVoteId,
+      );
       final draftForSubmit =
           ReplyDraft.fromComposerContent(
-            _composer.buildSubmitExportedContent(),
+            submitContent,
+            voteDraft: currentVoteDraft,
+            createdVoteId: _createdVoteId,
           ).copyWith(
-            content: formatReplySubmitContent(_composer.buildSubmitContent()),
+            content: formatReplySubmitContent(submitContent.bodyHtml ?? ''),
           );
       final submissionReceipt = await _publishService.publishReply(
         draftForSubmit,
@@ -270,6 +344,10 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
         return;
       }
       if (widget.closeOnSubmit) {
+        await _composer.cleanupCurrentVoteCropFiles();
+        if (!mounted) {
+          return;
+        }
         Navigator.of(context).pop(
           ReplyComposerSubmitResult(
             draft: draftForSubmit,
@@ -288,9 +366,17 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
         return;
       }
       _showComposerSnackBar(error.message);
+    } on VoteCreateException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _showComposerSnackBar(error.message);
     } on ReplyPublishException catch (error) {
       if (!mounted) {
         return;
+      }
+      if (_createdVoteId != null) {
+        _composer.setStatusMessage('投票已创建，可直接重试回复发送。${error.message}');
       }
       _showComposerSnackBar(error.message);
     } catch (_) {
@@ -367,6 +453,34 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
   void _toggleFullscreen() {
     final target = _isFullscreen ? 0.0 : 1.0;
     _fullscreenController.animateTo(target, curve: Curves.easeOutCubic);
+  }
+
+  Future<void> _openVotePanel() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final result = await showVoteComposePanelSheet(
+      context: context,
+      initialValue: _composer.voteEmbedData,
+      onPickImage: _composer.pickImageForVoteOption,
+      onCropImage:
+          widget.voteImageCropper ??
+          (context, sourceImage) => showVoteSquareCropPage(
+            context: context,
+            sourceImage: sourceImage,
+            tempFileService: widget.voteCropTempFileService,
+          ),
+      voteCropTempFileService: widget.voteCropTempFileService,
+    );
+
+    if (!mounted || result == null) {
+      return;
+    }
+
+    if (result.action == VoteComposePanelAction.confirm) {
+      _composer.upsertVoteEmbed(result.data!);
+      return;
+    }
+
+    _composer.removeVoteEmbed();
   }
 
   @override
@@ -483,8 +597,8 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
                                       const SizedBox(height: 4),
                                       Text(
                                         widget.allowVideoAttachments
-                                            ? '支持富文本、折叠说明、图片和视频附件。'
-                                            : '支持富文本、折叠说明和图片。',
+                                            ? '支持富文本、折叠说明、图片、骰子和视频附件。'
+                                            : '支持富文本、折叠说明、图片和骰子。',
                                         style: textTheme.bodySmall?.copyWith(
                                           color: colorScheme.onSurfaceVariant,
                                         ),
@@ -529,7 +643,9 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
                                   controller: _composer.controller,
                                   onInsertDivider: _composer.insertDividerEmbed,
                                   onInsertDetails: _insertDetailsEmbed,
+                                  onInsertDice: _insertDiceEmbed,
                                   onInsertImagePlaceholder: _pickAndInsertImage,
+                                  onInsertVote: _openVotePanel,
                                   onInsertVideoPlaceholder:
                                       widget.allowVideoAttachments
                                       ? _addVideoPlaceholder
@@ -540,6 +656,8 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
                                   controller: _composer.controller,
                                   placeholder: widget.placeholder,
                                   onDetailsEmbedChanged: _updateDetailsEmbed,
+                                  onDiceEmbedChanged: _updateDiceEmbed,
+                                  onCardLinkEmbedChanged: _updateCardLinkEmbed,
                                   onDetailsEmbedPickBodyImage:
                                       _pickImageForDetailsEmbed,
                                   onImagePlaceholderChanged:
@@ -573,7 +691,8 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
                               children: [
                                 Expanded(
                                   child: Text(
-                                    _composer.hasPublishableContent
+                                    _composer
+                                            .hasPublishableContentExcludingVoteEmbeds
                                         ? '草稿可发送'
                                         : '请先输入正文、插入折叠说明/图片，或添加视频附件',
                                     style: textTheme.bodySmall?.copyWith(
@@ -661,6 +780,22 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
       );
     } on ProviderNotFoundException {
       return const _UnavailableReplyPublishService('回复发送服务未配置。');
+    }
+  }
+
+  VoteCreateService _buildDefaultVoteCreateService() {
+    try {
+      final client = context.read<AppHttpClient>();
+      final authSessionManager = context.read<AuthSessionManager>();
+      return HupuVoteCreateService(
+        client: client,
+        imageUploadService: HupuComposerImageUploadService(
+          authSessionManager: authSessionManager,
+          replyThreadId: widget.threadId,
+        ),
+      );
+    } on ProviderNotFoundException {
+      return const NoopVoteCreateService('投票创建服务未配置。');
     }
   }
 }

@@ -1,4 +1,8 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
+
+import 'quill_embed_models.dart';
 
 const Set<String> _composerHtmlVoidTags = <String>{
   'area',
@@ -84,6 +88,61 @@ class ComposerNormalizedRichTextTextNode
   @override
   String toHtml() {
     return _escapeHtmlText(text);
+  }
+}
+
+@immutable
+class ComposerNormalizedVoteNode extends ComposerNormalizedRichTextNode {
+  final int voteId;
+  final String title;
+  final int limit;
+  final String type;
+  final List<String> choices;
+
+  ComposerNormalizedVoteNode({
+    required this.voteId,
+    required this.title,
+    required this.limit,
+    required String type,
+    required List<String> choices,
+  }) : type = type.trim().isEmpty ? 'radio' : type.trim(),
+       choices = List<String>.unmodifiable(
+         choices.map((choice) => choice.trim()).toList(growable: false),
+       );
+
+  String get dataHupuDataJson => jsonEncode(<String, Object?>{
+    'choices': choices,
+    'limit': limit,
+    'title': title,
+    'type': type,
+  });
+
+  @override
+  Iterable<ComposerNormalizedRichTextElementNode> get elementsDepthFirst =>
+      const <ComposerNormalizedRichTextElementNode>[];
+
+  @override
+  String toHtml() {
+    final escapedVoteId = _escapeHtmlAttributeValue('$voteId');
+    final escapedData = _escapeHtmlAttributeValue(dataHupuDataJson);
+    return '<div data-hupu-node="vote" data-vote-id="$escapedVoteId" data-hupu-data="$escapedData"></div>';
+  }
+}
+
+@immutable
+class ComposerNormalizedDiceNode extends ComposerNormalizedRichTextNode {
+  final BluefishDiceEmbedData data;
+
+  ComposerNormalizedDiceNode({required BluefishDiceEmbedData data})
+    : data = data.copyWith();
+
+  @override
+  Iterable<ComposerNormalizedRichTextElementNode> get elementsDepthFirst =>
+      const <ComposerNormalizedRichTextElementNode>[];
+
+  @override
+  String toHtml() {
+    return data.toProtocolString();
   }
 }
 

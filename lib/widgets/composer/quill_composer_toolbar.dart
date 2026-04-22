@@ -1,7 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart' as quill;
+import 'package:provider/provider.dart';
 
+import '../../models/composer/composer_emotion_catalog.dart';
+import '../../models/composer/quill_embed_models.dart';
 import '../../services/composer/composer_link_type_codec.dart';
+import '../../viewModels/composer_emotion_catalog_controller.dart';
+import 'composer_link_editor_dialog.dart';
+import 'composer_emotion_picker_sheet.dart';
 
 const quill.QuillSimpleToolbarButtonOptions _toolbarButtonOptions =
     quill.QuillSimpleToolbarButtonOptions();
@@ -14,7 +22,9 @@ class QuillComposerToolbar extends StatefulWidget {
   final VoidCallback onInsertDivider;
   final VoidCallback onInsertImagePlaceholder;
   final VoidCallback? onInsertDetails;
+  final VoidCallback? onInsertDice;
   final VoidCallback? onInsertVideoPlaceholder;
+  final VoidCallback? onInsertVote;
   final bool showBackgroundColorButton;
 
   const QuillComposerToolbar({
@@ -23,7 +33,9 @@ class QuillComposerToolbar extends StatefulWidget {
     required this.onInsertDivider,
     required this.onInsertImagePlaceholder,
     this.onInsertDetails,
+    this.onInsertDice,
     this.onInsertVideoPlaceholder,
+    this.onInsertVote,
     this.showBackgroundColorButton = true,
   });
 
@@ -33,11 +45,119 @@ class QuillComposerToolbar extends StatefulWidget {
 
 class _QuillComposerToolbarState extends State<QuillComposerToolbar> {
   bool _isExpanded = false;
+  ComposerEmotionCatalogController? _fallbackEmotionCatalogController;
 
   void _toggleExpanded() {
     setState(() {
       _isExpanded = !_isExpanded;
     });
+  }
+
+  Future<void> _openEmotionPickerSheet() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final emotionController = _resolveEmotionCatalogController();
+    await showComposerEmotionPickerSheet(
+      context: context,
+      catalogController: emotionController,
+      onSelected: _insertEmotion,
+      closeOnSelect: false,
+    );
+  }
+
+  ComposerEmotionCatalogController _resolveEmotionCatalogController() {
+    try {
+      return context.read<ComposerEmotionCatalogController>();
+    } on ProviderNotFoundException {
+      return _fallbackEmotionCatalogController ??=
+          ComposerEmotionCatalogController();
+    }
+  }
+
+  void _insertEmotion(ComposerEmotion emotion) {
+    final attachmentId = _createEmotionAttachmentId();
+    _insertBlockEmbedWithLineBreaks(
+      BluefishImagePlaceholderEmbed(
+        BluefishImagePlaceholderEmbedData(
+          attachmentId: attachmentId,
+          label: emotion.title,
+          sourceUrl: emotion.url,
+        ),
+      ),
+    );
+  }
+
+  void _insertBlockEmbedWithLineBreaks(quill.Embeddable embed) {
+    final selection = _normalizedSelection();
+    final plainText = widget.controller.document.toPlainText();
+    final replaceLength = selection.end - selection.start;
+    final hasLeadingNewline =
+        selection.start == 0 || plainText[selection.start - 1] == '\n';
+    final hasTrailingNewline =
+        selection.end >= plainText.length || plainText[selection.end] == '\n';
+
+    widget.controller.replaceText(
+      selection.start,
+      replaceLength,
+      '',
+      TextSelection.collapsed(offset: selection.start),
+    );
+
+    var insertOffset = selection.start;
+    if (!hasLeadingNewline) {
+      widget.controller.replaceText(
+        insertOffset,
+        0,
+        '\n',
+        TextSelection.collapsed(offset: insertOffset + 1),
+      );
+      insertOffset += 1;
+    }
+
+    widget.controller.replaceText(
+      insertOffset,
+      0,
+      embed,
+      TextSelection.collapsed(offset: insertOffset + 1),
+    );
+    insertOffset += 1;
+
+    if (!hasTrailingNewline) {
+      widget.controller.replaceText(
+        insertOffset,
+        0,
+        '\n',
+        TextSelection.collapsed(offset: insertOffset + 1),
+      );
+      insertOffset += 1;
+    }
+
+    widget.controller.updateSelection(
+      TextSelection.collapsed(offset: insertOffset),
+      quill.ChangeSource.local,
+    );
+  }
+
+  TextSelection _normalizedSelection() {
+    final documentLength = widget.controller.document.length;
+    final maxOffset = (documentLength - 1).clamp(0, documentLength).toInt();
+    final selection = widget.controller.selection;
+    if (!selection.isValid) {
+      return TextSelection.collapsed(offset: maxOffset);
+    }
+
+    final start = selection.start.clamp(0, maxOffset).toInt();
+    final end = selection.end.clamp(start, maxOffset).toInt();
+    return TextSelection(
+      baseOffset: start,
+      extentOffset: end,
+      affinity: selection.affinity,
+      isDirectional: selection.isDirectional,
+    );
+  }
+
+  String _createEmotionAttachmentId() {
+    _composerEmotionAttachmentCounter += 1;
+    return 'emotion-attachment-${DateTime.now().microsecondsSinceEpoch}-$_composerEmotionAttachmentCounter';
   }
 
   Widget _buildToggleStyleButton({
@@ -97,6 +217,13 @@ class _QuillComposerToolbarState extends State<QuillComposerToolbar> {
       spacing: _toolbarButtonSpacing,
       runSpacing: _toolbarButtonSpacing,
       children: [
+        _buildCustomActionButton(
+          onPressed: () {
+            unawaited(_openEmotionPickerSheet());
+          },
+          icon: Icons.emoji_emotions_outlined,
+          tooltip: '表情',
+        ),
         _buildToggleStyleButton(
           attribute: quill.Attribute.bold,
           options: _toolbarButtonOptions.bold,
@@ -166,6 +293,12 @@ class _QuillComposerToolbarState extends State<QuillComposerToolbar> {
           icon: Icons.link,
           tooltip: '链接',
         ),
+        if (widget.onInsertVote != null)
+          _buildCustomActionButton(
+            onPressed: widget.onInsertVote!,
+            icon: Icons.bar_chart_rounded,
+            tooltip: '投票',
+          ),
         if (widget.onInsertVideoPlaceholder != null)
           _buildCustomActionButton(
             onPressed: widget.onInsertVideoPlaceholder!,
@@ -236,6 +369,12 @@ class _QuillComposerToolbarState extends State<QuillComposerToolbar> {
               icon: Icons.unfold_more_rounded,
               tooltip: '折叠说明',
             ),
+          if (widget.onInsertDice != null)
+            _buildCustomActionButton(
+              onPressed: widget.onInsertDice!,
+              icon: Icons.casino_outlined,
+              tooltip: '骰子',
+            ),
         ],
       ),
     );
@@ -244,18 +383,26 @@ class _QuillComposerToolbarState extends State<QuillComposerToolbar> {
   Future<void> _openLinkEditorDialog() async {
     final initialTextLink = quill.QuillTextLink.prepare(widget.controller);
     final decodedHref = ComposerLinkTypeCodec.decodeHref(initialTextLink.link);
-    final dialogResult = await showDialog<_ComposerLinkDialogResult>(
+    final dialogResult = await showComposerLinkEditorDialog(
       context: context,
-      builder: (dialogContext) {
-        return _ComposerLinkEditorDialog(
-          initialText: initialTextLink.text,
-          initialHref: decodedHref.href,
-          initialType: decodedHref.type,
-        );
-      },
+      initialText: initialTextLink.text,
+      initialHref: decodedHref.href,
+      initialType: decodedHref.type,
     );
 
     if (dialogResult == null) {
+      return;
+    }
+
+    if (dialogResult.type == ComposerLinkNodeType.cardLink) {
+      _insertBlockEmbedWithLineBreaks(
+        BluefishCardLinkEmbed(
+          BluefishCardLinkEmbedData(
+            title: dialogResult.text,
+            href: dialogResult.href,
+          ),
+        ),
+      );
       return;
     }
 
@@ -263,6 +410,12 @@ class _QuillComposerToolbarState extends State<QuillComposerToolbar> {
       dialogResult.text,
       dialogResult.href,
     ).submit(widget.controller);
+  }
+
+  @override
+  void dispose() {
+    _fallbackEmotionCatalogController?.dispose();
+    super.dispose();
   }
 
   @override
@@ -346,142 +499,4 @@ class _QuillComposerToolbarState extends State<QuillComposerToolbar> {
   }
 }
 
-class _ComposerLinkEditorDialog extends StatefulWidget {
-  final String initialText;
-  final String initialHref;
-  final ComposerLinkNodeType initialType;
-
-  const _ComposerLinkEditorDialog({
-    required this.initialText,
-    required this.initialHref,
-    required this.initialType,
-  });
-
-  @override
-  State<_ComposerLinkEditorDialog> createState() =>
-      _ComposerLinkEditorDialogState();
-}
-
-class _ComposerLinkEditorDialogState extends State<_ComposerLinkEditorDialog> {
-  late final TextEditingController _textController;
-  late final TextEditingController _hrefController;
-  late ComposerLinkNodeType _selectedType;
-
-  @override
-  void initState() {
-    super.initState();
-    _textController = TextEditingController(text: widget.initialText);
-    _hrefController = TextEditingController(text: widget.initialHref);
-    _selectedType = widget.initialType;
-  }
-
-  @override
-  void dispose() {
-    _textController.dispose();
-    _hrefController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final canSubmit =
-        _textController.text.trim().isNotEmpty &&
-        _hrefController.text.trim().isNotEmpty;
-
-    return AlertDialog(
-      scrollable: true,
-      title: const Text('插入链接'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            key: const ValueKey('composer-link-text-field'),
-            controller: _textController,
-            decoration: const InputDecoration(
-              labelText: '显示文本',
-              hintText: '请输入链接文本',
-            ),
-            onChanged: (_) => setState(() {}),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            key: const ValueKey('composer-link-href-field'),
-            controller: _hrefController,
-            keyboardType: TextInputType.url,
-            decoration: const InputDecoration(
-              labelText: '链接地址',
-              hintText: 'https://example.com',
-            ),
-            onChanged: (_) => setState(() {}),
-          ),
-          const SizedBox(height: 12),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Text('链接类型', style: Theme.of(context).textTheme.labelLarge),
-          ),
-          const SizedBox(height: 8),
-          ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 240),
-            child: SegmentedButton<ComposerLinkNodeType>(
-              key: const ValueKey('composer-link-type-segmented'),
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment<ComposerLinkNodeType>(
-                  value: ComposerLinkNodeType.link,
-                  label: Text('文字链接'),
-                  icon: Icon(Icons.link_rounded),
-                ),
-                ButtonSegment<ComposerLinkNodeType>(
-                  value: ComposerLinkNodeType.cardLink,
-                  label: Text('卡片链接'),
-                  icon: Icon(Icons.view_agenda_outlined),
-                ),
-              ],
-              selected: <ComposerLinkNodeType>{_selectedType},
-              onSelectionChanged: (selection) {
-                if (selection.isEmpty) {
-                  return;
-                }
-
-                setState(() {
-                  _selectedType = selection.first;
-                });
-              },
-            ),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () {
-            Navigator.of(context).pop();
-          },
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: canSubmit
-              ? () {
-                  Navigator.of(context).pop(
-                    _ComposerLinkDialogResult(
-                      text: _textController.text.trim(),
-                      href: ComposerLinkTypeCodec.encodeHref(
-                        _hrefController.text,
-                        _selectedType,
-                      ),
-                    ),
-                  );
-                }
-              : null,
-          child: const Text('确定'),
-        ),
-      ],
-    );
-  }
-}
-
-class _ComposerLinkDialogResult {
-  final String text;
-  final String href;
-
-  const _ComposerLinkDialogResult({required this.text, required this.href});
-}
+int _composerEmotionAttachmentCounter = 0;

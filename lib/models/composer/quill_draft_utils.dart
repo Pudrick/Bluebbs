@@ -27,6 +27,29 @@ bool isQuillDeltaMeaningfullyEmpty(List<Map<String, dynamic>> deltaJson) {
   return true;
 }
 
+bool isQuillDeltaMeaningfullyEmptyExcludingVoteEmbeds(
+  List<Map<String, dynamic>> deltaJson,
+) {
+  for (final operation in deltaJson) {
+    final insert = operation['insert'];
+    if (insert is String) {
+      final normalized = insert.replaceAll('\n', '').trim();
+      if (normalized.isNotEmpty) {
+        return false;
+      }
+      continue;
+    }
+
+    if (insert is Map &&
+        insert.isNotEmpty &&
+        !insert.containsKey(bluefishVoteEmbedType)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 TextSelection collapsedSelectionBeforeBlockEmbed({
   required String plainText,
   required int embedOffset,

@@ -1,7 +1,10 @@
 import 'package:bluefish/models/app_settings.dart';
+import 'package:bluefish/models/composer/quill_embed_models.dart';
+import 'package:bluefish/router/app_link_handler.dart';
 import 'package:bluefish/router/app_routes.dart';
 import 'package:bluefish/viewModels/app_settings_view_model.dart';
 import 'package:bluefish/widgets/html/bluefish_html_widget_factory.dart';
+import 'package:bluefish/widgets/html/dice/dice_widget.dart';
 import 'package:bluefish/widgets/html/vote/vote_widget.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
@@ -34,19 +37,21 @@ class BluefishHtmlWidget extends StatelessWidget {
     final imageShrinkTargetWidthFactor =
         settings?.imageShrinkTargetWidthFactor ??
         AppSettings.defaultImageShrinkTargetWidthFactor;
+    final dicePreparedHtml = _restoreDiceElementsHtml(html);
     final galleryData = enableImageGallery
-        ? _prepareImageGalleryHtml()
+        ? _prepareImageGalleryHtml(dicePreparedHtml)
         : const _PreparedImageGalleryHtml(
             html: null,
             imageUrls: <String>[],
             heroTags: null,
           );
-    final renderedHtml = galleryData.html ?? html;
+    final renderedHtml = galleryData.html ?? dicePreparedHtml;
 
     return SelectionArea(
       child: HtmlWidget(
         renderedHtml,
         textStyle: textStyle,
+        onTapUrl: (url) => handleSupportedAppLinkTap(context, url),
         factoryBuilder: () => BluefishHtmlWidgetFactory(
           imageShrinkTriggerWidthFactor: imageShrinkTriggerWidthFactor,
           imageShrinkTargetWidthFactor: imageShrinkTargetWidthFactor,
@@ -65,6 +70,16 @@ class BluefishHtmlWidget extends StatelessWidget {
   }
 
   Widget? _buildCustomWidget(dom.Element element) {
+    if (element.localName == bluefishDiceProtocolTagName) {
+      final diceData = BluefishDiceEmbedData.tryFromProtocolAttributes(
+        Map<String, String>.from(element.attributes),
+      );
+      if (diceData != null && diceData.hasRolledResults) {
+        return DiceWidget(data: diceData);
+      }
+      return Text(element.outerHtml);
+    }
+
     if (element.localName == 'span' &&
         element.attributes['data-type'] == 'vote') {
       final voteId = int.tryParse(element.attributes['data-vote-id'] ?? '');
@@ -76,8 +91,8 @@ class BluefishHtmlWidget extends StatelessWidget {
     return null;
   }
 
-  _PreparedImageGalleryHtml _prepareImageGalleryHtml() {
-    final fragment = html_parser.parseFragment(html);
+  _PreparedImageGalleryHtml _prepareImageGalleryHtml(String sourceHtml) {
+    final fragment = html_parser.parseFragment(sourceHtml);
     final imageUrls = <String>[];
     final imageHeroScope = this.imageHeroScope;
     final heroTags = imageHeroScope == null ? null : <Object>[];
@@ -158,4 +173,108 @@ class _PreparedImageGalleryHtml {
     required this.imageUrls,
     required this.heroTags,
   });
+}
+
+final RegExp _escapedDiceProtocolPattern = RegExp(
+  r'<[\s\uFEFF]*dice'
+  r'[\s\u00A0\uFEFF]+version[\s\u00A0\uFEFF]*=[\s\u00A0\uFEFF]*"([^"]+)"'
+  r'[\s\u00A0\uFEFF]+count[\s\u00A0\uFEFF]*=[\s\u00A0\uFEFF]*"([^"]+)"'
+  r'[\s\u00A0\uFEFF]+faces[\s\u00A0\uFEFF]*=[\s\u00A0\uFEFF]*"([^"]+)"'
+  r'(?:[\s\u00A0\uFEFF]+results[\s\u00A0\uFEFF]*=[\s\u00A0\uFEFF]*"([^"]+)")?'
+  r'(?:[\s\u00A0\uFEFF]+sum[\s\u00A0\uFEFF]*=[\s\u00A0\uFEFF]*"([^"]+)")?'
+  r'[\s\u00A0\uFEFF]*>'
+  r'[\s\u00A0\uFEFF]*'
+  r'<\/[\s\uFEFF]*dice[\s\uFEFF]*>',
+  caseSensitive: false,
+);
+
+String _restoreDiceElementsHtml(String sourceHtml) {
+  if (!sourceHtml.contains('dice') && !sourceHtml.contains('&lt;dice')) {
+    return sourceHtml;
+  }
+
+  final fragment = html_parser.parseFragment(sourceHtml);
+  final textNodes = <dom.Text>[];
+
+  void collectTextNodes(Iterable<dom.Node> nodes) {
+    for (final node in nodes) {
+      if (node is dom.Text) {
+        textNodes.add(node);
+        continue;
+      }
+      collectTextNodes(node.nodes);
+    }
+  }
+
+  collectTextNodes(fragment.nodes.toList(growable: false));
+
+  var hasMutations = false;
+  for (final textNode in textNodes) {
+    hasMutations = _replaceEscapedDiceTextNode(textNode) || hasMutations;
+  }
+
+  return hasMutations ? fragment.outerHtml : sourceHtml;
+}
+
+bool _replaceEscapedDiceTextNode(dom.Text textNode) {
+  final parent = textNode.parent;
+  if (parent == null) {
+    return false;
+  }
+
+  final rawText = textNode.text;
+  final matches = _escapedDiceProtocolPattern
+      .allMatches(rawText)
+      .toList(growable: false);
+  if (matches.isEmpty) {
+    return false;
+  }
+
+  final replacementNodes = <dom.Node>[];
+  var cursor = 0;
+  for (final match in matches) {
+    if (match.start > cursor) {
+      replacementNodes.add(dom.Text(rawText.substring(cursor, match.start)));
+    }
+
+    final diceData = _diceDataFromEscapedProtocolMatch(match);
+    if (diceData == null) {
+      replacementNodes.add(dom.Text(rawText.substring(match.start, match.end)));
+    } else {
+      replacementNodes.add(_buildDiceElement(diceData));
+    }
+    cursor = match.end;
+  }
+
+  if (cursor < rawText.length) {
+    replacementNodes.add(dom.Text(rawText.substring(cursor)));
+  }
+
+  final index = parent.nodes.indexOf(textNode);
+  if (index < 0) {
+    return false;
+  }
+
+  parent.nodes.removeAt(index);
+  parent.nodes.insertAll(index, replacementNodes);
+  return true;
+}
+
+BluefishDiceEmbedData? _diceDataFromEscapedProtocolMatch(RegExpMatch match) {
+  final attributes = <String, String>{
+    'version': match.group(1)?.trim() ?? '',
+    'count': match.group(2)?.trim() ?? '',
+    'faces': match.group(3)?.trim() ?? '',
+    if (match.group(4)?.trim().isNotEmpty == true)
+      'results': match.group(4)!.trim(),
+    if (match.group(5)?.trim().isNotEmpty == true)
+      'sum': match.group(5)!.trim(),
+  };
+  return BluefishDiceEmbedData.tryFromProtocolAttributes(attributes);
+}
+
+dom.Element _buildDiceElement(BluefishDiceEmbedData data) {
+  final element = dom.Element.tag(bluefishDiceProtocolTagName);
+  element.attributes.addAll(data.toProtocolAttributes());
+  return element;
 }

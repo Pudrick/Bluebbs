@@ -334,7 +334,10 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
                               Tab(
                                 height: 56,
                                 iconMargin: EdgeInsets.only(bottom: 1),
-                                icon: Icon(Icons.movie_outlined, size: 18),
+                                icon: ImageIcon(
+                                  AssetImage('assets/puppet.png'),
+                                  size: 18,
+                                ),
                                 text: '剧场',
                               ),
                               Tab(

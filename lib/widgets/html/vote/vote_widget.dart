@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:bluefish/models/vote.dart';
 import 'package:bluefish/services/vote/vote_service.dart';
+import 'package:bluefish/utils/floating_snack_bar.dart';
 import 'package:bluefish/widgets/html/vote/dual_image_vote_widget.dart';
 import 'package:bluefish/widgets/html/vote/no_image_vote_widget.dart';
 import 'package:bluefish/widgets/html/vote/vote_card_shell.dart';
@@ -17,7 +20,10 @@ class VoteWidget extends StatefulWidget {
 }
 
 class _VoteWidgetState extends State<VoteWidget> {
-  late Future<Vote> _voteFuture;
+  Vote? _vote;
+  Object? _loadError;
+  bool _isLoading = true;
+  bool _isSubmitting = false;
 
   VoteService get _voteService =>
       widget.voteService ?? context.read<VoteService>();
@@ -25,7 +31,7 @@ class _VoteWidgetState extends State<VoteWidget> {
   @override
   void initState() {
     super.initState();
-    _voteFuture = _loadVote();
+    unawaited(_loadVote());
   }
 
   @override
@@ -33,44 +39,149 @@ class _VoteWidgetState extends State<VoteWidget> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.voteId != widget.voteId ||
         oldWidget.voteService != widget.voteService) {
-      _voteFuture = _loadVote();
+      _vote = null;
+      _loadError = null;
+      _isLoading = true;
+      _isSubmitting = false;
+      unawaited(_loadVote());
     }
   }
 
-  Future<Vote> _loadVote() {
-    return _voteService.getVote(widget.voteId);
+  Future<void> _loadVote() async {
+    try {
+      final vote = await _voteService.getVote(widget.voteId);
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        _vote = vote;
+        _loadError = null;
+        _isLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        _loadError = error;
+        _isLoading = false;
+      });
+    }
   }
 
   void _retry() {
     setState(() {
-      _voteFuture = _loadVote();
+      _vote = null;
+      _loadError = null;
+      _isLoading = true;
     });
+    unawaited(_loadVote());
+  }
+
+  Future<void> _submitVote(List<int> selectedOptionSorts) async {
+    if (_isSubmitting) {
+      return;
+    }
+
+    setState(() {
+      _isSubmitting = true;
+    });
+
+    try {
+      final vote = await _voteService.voteFor(
+        widget.voteId,
+        selectedOptionSorts,
+      );
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        _vote = vote;
+      });
+    } on VoteActionException catch (error) {
+      if (mounted) {
+        showFloatingSnackBar(context, error.message);
+      }
+    } catch (_) {
+      if (mounted) {
+        showFloatingSnackBar(context, '投票失败，请稍后重试。');
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _cancelVote() async {
+    if (_isSubmitting) {
+      return;
+    }
+
+    setState(() {
+      _isSubmitting = true;
+    });
+
+    try {
+      final vote = await _voteService.cancelVote(widget.voteId);
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        _vote = vote;
+      });
+    } on VoteActionException catch (error) {
+      if (mounted) {
+        showFloatingSnackBar(context, error.message);
+      }
+    } catch (_) {
+      if (mounted) {
+        showFloatingSnackBar(context, '取消投票失败，请稍后重试。');
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+        });
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<Vote>(
-      future: _voteFuture,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const _VoteLoadingCard();
-        }
+    if (_isLoading && _vote == null) {
+      return const _VoteLoadingCard();
+    }
 
-        if (snapshot.hasError) {
-          return _VoteLoadError(onRetry: _retry);
-        }
+    final vote = _vote;
+    if (vote == null) {
+      if (_loadError != null) {
+        return _VoteLoadError(onRetry: _retry);
+      }
 
-        final vote = snapshot.data;
-        if (vote == null) {
-          return const SizedBox.shrink();
-        }
+      return const SizedBox.shrink();
+    }
 
-        if (vote.isDualImageLayout) {
-          return DualImageVoteWidget(vote: vote);
-        }
+    if (vote.isDualImageLayout) {
+      return DualImageVoteWidget(
+        vote: vote,
+        isSubmitting: _isSubmitting,
+        onSubmit: _submitVote,
+        onCancel: vote.canCancelVote ? _cancelVote : null,
+      );
+    }
 
-        return NoImageVoteWidget(vote: vote);
-      },
+    return NoImageVoteWidget(
+      vote: vote,
+      isSubmitting: _isSubmitting,
+      onSubmit: _submitVote,
+      onCancel: vote.canCancelVote ? _cancelVote : null,
     );
   }
 }

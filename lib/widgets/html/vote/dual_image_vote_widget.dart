@@ -18,9 +18,17 @@ Color _resolveVoteToneColor(BuildContext context, _DualImageVoteTone tone) {
 
 class DualImageVoteWidget extends StatefulWidget {
   final Vote vote;
+  final bool isSubmitting;
+  final ValueChanged<List<int>> onSubmit;
+  final VoidCallback? onCancel;
 
-  DualImageVoteWidget({super.key, required this.vote})
-    : assert(vote.isDualImageLayout);
+  DualImageVoteWidget({
+    super.key,
+    required this.vote,
+    this.isSubmitting = false,
+    required this.onSubmit,
+    this.onCancel,
+  }) : assert(vote.isDualImageLayout);
 
   @override
   State<DualImageVoteWidget> createState() => _DualImageVoteWidgetState();
@@ -58,7 +66,7 @@ class _DualImageVoteWidgetState extends State<DualImageVoteWidget> {
   }
 
   bool _canToggle(VoteOption option) {
-    if (!_vote.canVote) {
+    if (!_vote.canVote || widget.isSubmitting) {
       return false;
     }
 
@@ -68,7 +76,7 @@ class _DualImageVoteWidgetState extends State<DualImageVoteWidget> {
   }
 
   void _toggle(VoteOption option) {
-    if (!_vote.canVote) {
+    if (!_vote.canVote || widget.isSubmitting) {
       return;
     }
 
@@ -90,12 +98,6 @@ class _DualImageVoteWidgetState extends State<DualImageVoteWidget> {
   }
 
   int _resolvedFlex(int value) => value > 0 ? value : 1;
-
-  void _showPendingSnackBar(String message) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -185,17 +187,25 @@ class _DualImageVoteWidgetState extends State<DualImageVoteWidget> {
             VoteActionBar(
               selectedCount: _selectedOptionSorts.length,
               optionLimit: _vote.userOptionLimit,
+              isSubmitting: widget.isSubmitting,
               onSubmit: _selectedOptionSorts.isEmpty
                   ? null
-                  : () => _showPendingSnackBar('投票提交尚未接入'),
+                  : () => widget.onSubmit(
+                      List<int>.unmodifiable(_selectedOptionSorts),
+                    ),
             ),
           ],
           if (_vote.canCancelVote) ...[
             const SizedBox(height: 16),
             OutlinedButton.icon(
-              onPressed: () => _showPendingSnackBar('取消投票尚未接入'),
-              icon: const Icon(Icons.undo_rounded),
-              label: const Text('取消投票'),
+              onPressed: widget.isSubmitting ? null : widget.onCancel,
+              icon: widget.isSubmitting
+                  ? const SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.undo_rounded),
+              label: Text(widget.isSubmitting ? '取消中...' : '取消投票'),
             ),
           ],
         ],

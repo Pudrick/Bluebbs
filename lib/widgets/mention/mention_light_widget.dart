@@ -4,6 +4,7 @@
 
 import 'package:bluefish/models/mention/mention_light.dart';
 import 'package:bluefish/models/app_settings.dart';
+import 'package:bluefish/router/app_link_handler.dart';
 import 'package:bluefish/theme/bluefish_semantic_colors.dart';
 import 'package:bluefish/viewModels/app_settings_view_model.dart';
 import 'package:bluefish/widgets/html/bluefish_html_widget_factory.dart';
@@ -397,6 +398,7 @@ class _ExpandableHtmlSectionState extends State<_ExpandableHtmlSection> {
     return HtmlWidget(
       widget.html,
       textStyle: widget.textStyle,
+      onTapUrl: (url) => handleSupportedAppLinkTap(context, url),
       factoryBuilder: () => BluefishHtmlWidgetFactory(
         enableImageShrink: false,
         imageShrinkTriggerWidthFactor: imageShrinkTriggerWidthFactor,

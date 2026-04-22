@@ -1,5 +1,7 @@
 import 'package:bluefish/models/composer/composer_normalized_rich_text_document.dart';
 
+enum VoteContentExportMode { threadBbcode, replySpan }
+
 class ContentExportService {
   const ContentExportService();
 
@@ -7,11 +9,13 @@ class ContentExportService {
     ComposerNormalizedRichTextDocument document, {
     String blockSeparator = '',
     bool mergeAdjacentParagraphs = false,
+    VoteContentExportMode voteMode = VoteContentExportMode.threadBbcode,
   }) {
     return _exportBlockSequence(
       document.nodes,
       blockSeparator,
       mergeAdjacentParagraphs: mergeAdjacentParagraphs,
+      voteMode: voteMode,
     );
   }
 
@@ -19,9 +23,18 @@ class ContentExportService {
     ComposerNormalizedRichTextNode node, {
     required String blockSeparator,
     required bool mergeAdjacentParagraphs,
+    required VoteContentExportMode voteMode,
   }) {
     if (node is ComposerNormalizedRichTextCommentNode) {
       return '';
+    }
+
+    if (node is ComposerNormalizedVoteNode) {
+      return _exportVote(node, voteMode: voteMode);
+    }
+
+    if (node is ComposerNormalizedDiceNode) {
+      return node.data.toProtocolString();
     }
 
     if (node is ComposerNormalizedRichTextTextNode) {
@@ -61,12 +74,14 @@ class ContentExportService {
           node,
           blockSeparator: blockSeparator,
           mergeAdjacentParagraphs: mergeAdjacentParagraphs,
+          voteMode: voteMode,
         );
       case 'li':
         return _exportListItem(
           node,
           blockSeparator: blockSeparator,
           mergeAdjacentParagraphs: mergeAdjacentParagraphs,
+          voteMode: voteMode,
         );
       case 'hr':
         return '<div class="slate-divider slate-hr"><hr style="background-color:#D9D9D9;height:1px;border:none" /></div>';
@@ -77,12 +92,14 @@ class ContentExportService {
           node,
           blockSeparator: blockSeparator,
           mergeAdjacentParagraphs: mergeAdjacentParagraphs,
+          voteMode: voteMode,
         );
       default:
         final nestedBlocks = _exportBlockSequence(
           node.children,
           blockSeparator,
           mergeAdjacentParagraphs: mergeAdjacentParagraphs,
+          voteMode: voteMode,
         );
         if (nestedBlocks.isNotEmpty) {
           return nestedBlocks;
@@ -120,15 +137,18 @@ class ContentExportService {
     ComposerNormalizedRichTextElementNode element, {
     required String blockSeparator,
     required bool mergeAdjacentParagraphs,
+    required VoteContentExportMode voteMode,
   }) {
     final childrenHtml = _exportBlockSequence(
       element.children,
       blockSeparator,
       mergeAdjacentParagraphs: mergeAdjacentParagraphs,
+      voteMode: voteMode,
       blockExporter: (child) => _exportListChild(
         child,
         blockSeparator: blockSeparator,
         mergeAdjacentParagraphs: mergeAdjacentParagraphs,
+        voteMode: voteMode,
       ),
     );
     final className = element.tagName == 'ol' ? 'slate-ol' : 'slate-ul';
@@ -139,6 +159,7 @@ class ContentExportService {
     ComposerNormalizedRichTextNode child, {
     required String blockSeparator,
     required bool mergeAdjacentParagraphs,
+    required VoteContentExportMode voteMode,
   }) {
     if (child is ComposerNormalizedRichTextCommentNode) {
       return '';
@@ -150,6 +171,7 @@ class ContentExportService {
         child,
         blockSeparator: blockSeparator,
         mergeAdjacentParagraphs: mergeAdjacentParagraphs,
+        voteMode: voteMode,
       );
     }
 
@@ -157,6 +179,7 @@ class ContentExportService {
       child,
       blockSeparator: blockSeparator,
       mergeAdjacentParagraphs: mergeAdjacentParagraphs,
+      voteMode: voteMode,
     );
   }
 
@@ -164,11 +187,13 @@ class ContentExportService {
     ComposerNormalizedRichTextElementNode element, {
     required String blockSeparator,
     required bool mergeAdjacentParagraphs,
+    required VoteContentExportMode voteMode,
   }) {
     final childrenHtml = _exportBlockSequence(
       element.children,
       blockSeparator,
       mergeAdjacentParagraphs: mergeAdjacentParagraphs,
+      voteMode: voteMode,
     );
     return '<li class="slate-li">${childrenHtml.isEmpty ? '<p></p>' : childrenHtml}</li>';
   }
@@ -193,6 +218,7 @@ class ContentExportService {
     ComposerNormalizedRichTextElementNode element, {
     required String blockSeparator,
     required bool mergeAdjacentParagraphs,
+    required VoteContentExportMode voteMode,
   }) {
     final summary = element.children
         .whereType<ComposerNormalizedRichTextElementNode>()
@@ -209,6 +235,7 @@ class ContentExportService {
       ),
       blockSeparator,
       mergeAdjacentParagraphs: mergeAdjacentParagraphs,
+      voteMode: voteMode,
     );
     final openAttribute = element.attributes.containsKey('open') ? ' open' : '';
     return '<details$openAttribute><summary>${_exportInlineNodes(summary.children)}</summary>${bodyHtml.isEmpty ? '<p></p>' : bodyHtml}</details>';
@@ -228,6 +255,18 @@ class ContentExportService {
         ? ''
         : ' data-cover="$escapedPoster"';
     return '<div class="slate-video" style="margin:0 auto"><video data-origin="$escapedSourceUrl"$coverAttribute src="$escapedSourceUrl"></video></div>';
+  }
+
+  String _exportVote(
+    ComposerNormalizedVoteNode vote, {
+    required VoteContentExportMode voteMode,
+  }) {
+    return switch (voteMode) {
+      VoteContentExportMode.threadBbcode =>
+        '<p>[vote]${vote.voteId}[/vote]</p>',
+      VoteContentExportMode.replySpan =>
+        '<span data-type="vote" data-vote-id="${_escapeHtmlAttributeValue('${vote.voteId}')}"></span>',
+    };
   }
 
   String _exportInlineNodes(Iterable<ComposerNormalizedRichTextNode> nodes) {
@@ -541,6 +580,7 @@ String _exportBlockSequence(
   Iterable<ComposerNormalizedRichTextNode> nodes,
   String blockSeparator, {
   required bool mergeAdjacentParagraphs,
+  required VoteContentExportMode voteMode,
   String Function(ComposerNormalizedRichTextNode node)? blockExporter,
 }) {
   final exportNode =
@@ -550,6 +590,7 @@ String _exportBlockSequence(
             node,
             blockSeparator: blockSeparator,
             mergeAdjacentParagraphs: mergeAdjacentParagraphs,
+            voteMode: voteMode,
           );
 
   final effectiveNodes = mergeAdjacentParagraphs
@@ -637,11 +678,13 @@ class _ContentExportServiceProxy extends ContentExportService {
     ComposerNormalizedRichTextNode node, {
     required String blockSeparator,
     required bool mergeAdjacentParagraphs,
+    required VoteContentExportMode voteMode,
   }) {
     return _exportBlockNode(
       node,
       blockSeparator: blockSeparator,
       mergeAdjacentParagraphs: mergeAdjacentParagraphs,
+      voteMode: voteMode,
     );
   }
 }

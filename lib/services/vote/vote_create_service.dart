@@ -18,8 +18,14 @@ class VoteCreationResult {
 
 class VoteCreateException implements Exception {
   final String message;
+  final bool isUserInputError;
+  final bool shouldRetryWithLegacyVersion;
 
-  const VoteCreateException(this.message);
+  const VoteCreateException(
+    this.message, {
+    this.isUserInputError = false,
+    this.shouldRetryWithLegacyVersion = false,
+  });
 
   @override
   String toString() => message;
@@ -41,9 +47,7 @@ class NoopVoteCreateService implements VoteCreateService {
 }
 
 class HupuVoteCreateService implements VoteCreateService {
-  static final Uri _createVoteUri = Uri.parse(
-    ApiConfig.apiPath('bbsintapi/vote/v1/createVote'),
-  );
+  static const String _legacyCreateVoteApiVersion = '8.0.0';
 
   final http.Client _client;
   final ComposerImageUploadService _imageUploadService;
@@ -58,65 +62,151 @@ class HupuVoteCreateService implements VoteCreateService {
   Future<VoteCreationResult> createVote(ThreadVoteDraft draft) async {
     _validateDraft(draft);
 
-    final resolvedDraft = await _ensureImageAttachmentsReady(draft);
-    final response = await _client.post(
-      _createVoteUri,
-      headers: <String, String>{
-        'accept': 'application/json, text/plain, */*',
-        'content-type': 'application/json;charset=UTF-8',
-        'user-agent': ApiConfig.userAgent,
-      },
-      body: jsonEncode(_buildRequestBody(resolvedDraft)),
-    );
+    final resolvedDraft = draft.type == ThreadVoteType.dualImage
+        ? await _ensureImageAttachmentsReady(draft)
+        : draft;
+    try {
+      return await _createVoteOnce(resolvedDraft);
+    } on VoteCreateException catch (error) {
+      if (!error.shouldRetryWithLegacyVersion ||
+          ApiConfig.apiVersion == _legacyCreateVoteApiVersion) {
+        rethrow;
+      }
+      return _createVoteOnce(
+        resolvedDraft,
+        apiVersionOverride: _legacyCreateVoteApiVersion,
+      );
+    }
+  }
+
+  Future<VoteCreationResult> _createVoteOnce(
+    ThreadVoteDraft draft, {
+    String? apiVersionOverride,
+  }) async {
+    http.Response response;
+    try {
+      response = await _client.post(
+        _buildCreateVoteUri(apiVersionOverride: apiVersionOverride),
+        headers: <String, String>{
+          'accept': 'application/json, text/plain, */*',
+          'content-type': 'application/json;charset=UTF-8',
+          'user-agent': ApiConfig.userAgent,
+        },
+        body: jsonEncode(_buildRequestBody(draft)),
+      );
+    } on http.ClientException {
+      throw const VoteCreateException(
+        '投票发送失败，请稍后再试。',
+        shouldRetryWithLegacyVersion: true,
+      );
+    } catch (_) {
+      throw const VoteCreateException(
+        '投票发送失败，请稍后再试。',
+        shouldRetryWithLegacyVersion: true,
+      );
+    }
 
     if (response.statusCode != 200) {
-      throw VoteCreateException('投票发送失败（${response.statusCode}）。');
+      throw VoteCreateException(
+        '投票发送失败（${response.statusCode}）。',
+        shouldRetryWithLegacyVersion: true,
+      );
     }
 
     final payload = _decodeResponseBody(response.body);
     if (parseInt(payload['code']) != 200) {
       final message = parseNullableString(payload['msg'])?.trim();
+      final resolvedMessage =
+          message == null || message.isEmpty ? '投票发送失败。' : message;
+      final isUserInputError = _isUserInputFailureMessage(resolvedMessage);
       throw VoteCreateException(
-        message == null || message.isEmpty ? '投票发送失败。' : message,
+        resolvedMessage,
+        isUserInputError: isUserInputError,
+        shouldRetryWithLegacyVersion: !isUserInputError,
       );
     }
 
     final voteId = parseNullableInt(payload['data']);
     if (voteId == null || voteId <= 0) {
-      throw const VoteCreateException('投票发送失败，服务端未返回有效 voteId。');
+      throw const VoteCreateException(
+        '投票发送失败，服务端未返回有效 voteId。',
+        shouldRetryWithLegacyVersion: true,
+      );
     }
 
-    return VoteCreationResult(voteId: voteId, draft: resolvedDraft);
+    return VoteCreationResult(voteId: voteId, draft: draft);
   }
 
   void _validateDraft(ThreadVoteDraft draft) {
-    if (draft.type != ThreadVoteType.dualImage) {
-      throw const VoteCreateException('当前仅支持创建双图投票。');
-    }
     if (draft.title.trim().isEmpty) {
-      throw const VoteCreateException('请填写投票标题。');
+      throw const VoteCreateException(
+        '请填写投票标题。',
+        isUserInputError: true,
+      );
     }
-    if (draft.options.length != 2) {
-      throw const VoteCreateException('双图投票必须包含 2 个选项。');
+    if (draft.options.length < 2) {
+      throw const VoteCreateException(
+        '投票至少需要 2 个选项。',
+        isUserInputError: true,
+      );
     }
     for (var index = 0; index < draft.options.length; index += 1) {
       final option = draft.options[index];
       if (option.content.trim().isEmpty) {
-        throw VoteCreateException('请填写选项 ${index + 1} 的描述。');
-      }
-
-      final attachment = option.imageAttachment;
-      if (attachment == null) {
-        throw VoteCreateException('请为选项 ${index + 1} 选择图片。');
-      }
-      if (attachment.type != ComposerAttachmentType.image) {
-        throw VoteCreateException('选项 ${index + 1} 的附件不是图片。');
+        throw VoteCreateException(
+          '请填写选项 ${index + 1} 的描述。',
+          isUserInputError: true,
+        );
       }
     }
 
     final deadlineDays = draft.deadlineDays;
     if (deadlineDays != null && (deadlineDays < 1 || deadlineDays > 7)) {
-      throw const VoteCreateException('投票截止天数必须在 1 到 7 天之间。');
+      throw const VoteCreateException(
+        '投票截止天数必须在 1 到 7 天之间。',
+        isUserInputError: true,
+      );
+    }
+
+    if (draft.userOptionLimit < 1 ||
+        draft.userOptionLimit > draft.maxSelectableOptions) {
+      throw VoteCreateException(
+        '最多可选数量必须在 1 到 ${draft.maxSelectableOptions} 之间。',
+        isUserInputError: true,
+      );
+    }
+
+    if (draft.type == ThreadVoteType.normal) {
+      return;
+    }
+
+    if (draft.options.length != 2) {
+      throw const VoteCreateException(
+        '双图投票必须包含 2 个选项。',
+        isUserInputError: true,
+      );
+    }
+    if (draft.userOptionLimit != 1) {
+      throw const VoteCreateException(
+        '图片投票固定为单选。',
+        isUserInputError: true,
+      );
+    }
+
+    for (var index = 0; index < draft.options.length; index += 1) {
+      final attachment = draft.options[index].imageAttachment;
+      if (attachment == null) {
+        throw VoteCreateException(
+          '请为选项 ${index + 1} 选择图片。',
+          isUserInputError: true,
+        );
+      }
+      if (attachment.type != ComposerAttachmentType.image) {
+        throw VoteCreateException(
+          '选项 ${index + 1} 的附件不是图片。',
+          isUserInputError: true,
+        );
+      }
     }
   }
 
@@ -128,7 +218,10 @@ class HupuVoteCreateService implements VoteCreateService {
       final option = nextDraft.options[index];
       final attachment = option.imageAttachment;
       if (attachment == null) {
-        throw VoteCreateException('请为选项 ${index + 1} 选择图片。');
+        throw VoteCreateException(
+          '请为选项 ${index + 1} 选择图片。',
+          isUserInputError: true,
+        );
       }
 
       final normalizedRemoteUrl = attachment.remoteUrl?.trim();
@@ -171,34 +264,79 @@ class HupuVoteCreateService implements VoteCreateService {
         .map((option) => option.content.trim())
         .toList(growable: false);
 
-    final optionVoteList = draft.options
-        .map(
-          (option) => <String, Object?>{
-            'content': option.content.trim(),
-            'attachment': option.imageAttachment!.remoteUrl!.trim(),
-          },
-        )
-        .toList(growable: false);
-
-    return <String, Object?>{
+    final requestBody = <String, Object?>{
       'optionList': optionList,
       'title': draft.title.trim(),
       'userOptionLimit': draft.userOptionLimit,
-      'votingType': 1,
+      'votingType': draft.type == ThreadVoteType.dualImage ? 1 : 0,
       if (draft.deadlineDays != null) 'deadLine': draft.deadlineDays,
-      'optionVoteList': optionVoteList,
     };
+
+    if (draft.type == ThreadVoteType.dualImage) {
+      requestBody['optionVoteList'] = draft.options
+          .map(
+            (option) => <String, Object?>{
+              'content': option.content.trim(),
+              'attachment': option.imageAttachment!.remoteUrl!.trim(),
+            },
+          )
+          .toList(growable: false);
+    }
+
+    return requestBody;
   }
 
   Map<String, dynamic> _decodeResponseBody(String responseBody) {
     try {
       final decoded = jsonDecode(responseBody);
       if (decoded is! Map<String, dynamic>) {
-        throw const VoteCreateException('投票发送失败，服务端返回格式不正确。');
+        throw const VoteCreateException(
+          '投票发送失败，服务端返回格式不正确。',
+          shouldRetryWithLegacyVersion: true,
+        );
       }
       return decoded;
     } on FormatException {
-      throw const VoteCreateException('投票发送失败，服务端返回格式不正确。');
+      throw const VoteCreateException(
+        '投票发送失败，服务端返回格式不正确。',
+        shouldRetryWithLegacyVersion: true,
+      );
     }
+  }
+
+  Uri _buildCreateVoteUri({String? apiVersionOverride}) {
+    final apiVersion = (apiVersionOverride?.trim().isNotEmpty ?? false)
+        ? apiVersionOverride!.trim()
+        : ApiConfig.apiVersion;
+    return Uri.parse(
+      '${ApiConfig.baseUrl}/1/$apiVersion/bbsintapi/vote/v1/createVote',
+    );
+  }
+
+  bool _isUserInputFailureMessage(String message) {
+    final normalizedMessage = message.trim();
+    if (normalizedMessage.isEmpty) {
+      return false;
+    }
+
+    const userInputPatterns = <String>[
+      '请填写',
+      '请选择',
+      '标题重复',
+      '选项重复',
+      '选项不能为空',
+      '投票标题',
+      '不能少于',
+      '不能超过',
+      '最多可选数量',
+      '截止',
+      '单选',
+    ];
+    for (final pattern in userInputPatterns) {
+      if (normalizedMessage.contains(pattern)) {
+        return true;
+      }
+    }
+    return false;
   }
 }
