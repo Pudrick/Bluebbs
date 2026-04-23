@@ -552,6 +552,7 @@ class _RichTextModeSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final viewModel = context.read<ThreadComposeViewModel>();
+    final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -559,6 +560,8 @@ class _RichTextModeSection extends StatelessWidget {
         QuillComposerEditor(
           controller: viewModel.richTextController,
           placeholder: '开始输入主贴正文',
+          keyboardInset: keyboardInset,
+          centerCaretOnAndroidKeyboard: true,
           onDetailsEmbedChanged: viewModel.updateDetailsEmbed,
           onDiceEmbedChanged: viewModel.updateDiceEmbed,
           onCardLinkEmbedChanged: viewModel.updateCardLinkEmbed,
