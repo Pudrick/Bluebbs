@@ -50,7 +50,6 @@ macos/
 # test folder
 test/
 
-lib/utils/http_with_ua_coke.dart
 playground/
 dependencies/
 
@@ -58,9 +57,7 @@ dependencies/
 Flutter-README.md
 
 
-# temporary ignore the platform-based files
-android/
-windows/
+# web related files
 web/
 
 # temp files
