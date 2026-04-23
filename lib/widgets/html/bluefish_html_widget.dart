@@ -1,13 +1,16 @@
+import 'dart:async';
+
 import 'package:bluefish/models/app_settings.dart';
 import 'package:bluefish/models/composer/quill_embed_models.dart';
 import 'package:bluefish/router/app_link_handler.dart';
 import 'package:bluefish/router/app_routes.dart';
+import 'package:bluefish/widgets/html/card_link_widget.dart';
 import 'package:bluefish/viewModels/app_settings_view_model.dart';
 import 'package:bluefish/widgets/html/bluefish_html_widget_factory.dart';
 import 'package:bluefish/widgets/html/dice/dice_widget.dart';
 import 'package:bluefish/widgets/html/vote/vote_widget.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
+import 'package:flutter_widget_from_html/flutter_widget_from_html.dart' as fwfh;
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:provider/provider.dart';
@@ -48,10 +51,10 @@ class BluefishHtmlWidget extends StatelessWidget {
     final renderedHtml = galleryData.html ?? dicePreparedHtml;
 
     return SelectionArea(
-      child: HtmlWidget(
+      child: fwfh.HtmlWidget(
         renderedHtml,
         textStyle: textStyle,
-        onTapUrl: (url) => handleSupportedAppLinkTap(context, url),
+        onTapUrl: (url) => _handleUrlTap(context, url),
         factoryBuilder: () => BluefishHtmlWidgetFactory(
           imageShrinkTriggerWidthFactor: imageShrinkTriggerWidthFactor,
           imageShrinkTargetWidthFactor: imageShrinkTargetWidthFactor,
@@ -70,6 +73,22 @@ class BluefishHtmlWidget extends StatelessWidget {
   }
 
   Widget? _buildCustomWidget(dom.Element element) {
+    if (_isCardLinkElement(element)) {
+      final cardLinkData = _buildCardLinkData(element);
+      if (!cardLinkData.hasContent) {
+        return null;
+      }
+
+      return Builder(
+        builder: (context) => HtmlCardLinkWidget(
+          data: cardLinkData,
+          onTap: () {
+            unawaited(_handleUrlTap(context, cardLinkData.normalizedHref));
+          },
+        ),
+      );
+    }
+
     if (element.localName == bluefishDiceProtocolTagName) {
       final diceData = BluefishDiceEmbedData.tryFromProtocolAttributes(
         Map<String, String>.from(element.attributes),
@@ -89,6 +108,44 @@ class BluefishHtmlWidget extends StatelessWidget {
     }
 
     return null;
+  }
+
+  Future<bool> _handleUrlTap(BuildContext context, String url) async {
+    final handled = await handleSupportedAppLinkTap(context, url);
+    if (handled) {
+      return true;
+    }
+
+    return fwfh.WidgetFactory().onTapUrl(url);
+  }
+
+  bool _isCardLinkElement(dom.Element element) {
+    if (element.localName != 'a') {
+      return false;
+    }
+
+    final normalizedNodeType = element.attributes['data-hupu-node']
+        ?.trim()
+        .toLowerCase();
+    if (normalizedNodeType == 'cardlink') {
+      return true;
+    }
+
+    final normalizedDataType = element.attributes['data-type']
+        ?.trim()
+        .toLowerCase();
+    return normalizedDataType == 'card-link';
+  }
+
+  BluefishCardLinkEmbedData _buildCardLinkData(dom.Element element) {
+    final href = element.attributes['href']?.trim() ?? '';
+    final title =
+        element.attributes['data-name']?.trim() ??
+        element.attributes['title']?.trim() ??
+        element.text.trim();
+    final target = element.attributes['target']?.trim() ?? '_blank';
+
+    return BluefishCardLinkEmbedData(title: title, href: href, target: target);
   }
 
   _PreparedImageGalleryHtml _prepareImageGalleryHtml(String sourceHtml) {

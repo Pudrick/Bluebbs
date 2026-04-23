@@ -107,69 +107,35 @@ class _DualImageVoteWidgetState extends State<DualImageVoteWidget> {
         children: [
           VoteInfoWidget(vote: _vote),
           const SizedBox(height: 16),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final useColumn = constraints.maxWidth < 440;
-
-              if (useColumn) {
-                return Column(
-                  children: [
-                    _DualImageVoteOptionCard(
-                      option: _leftOption,
-                      selected: _isSelected(_leftOption),
-                      enabled: _canToggle(_leftOption),
-                      showResults: !_vote.canVote,
-                      tone: _DualImageVoteTone.leading,
-                      onTap: _canToggle(_leftOption)
-                          ? () => _toggle(_leftOption)
-                          : null,
-                    ),
-                    const SizedBox(height: 12),
-                    _DualImageVoteOptionCard(
-                      option: _rightOption,
-                      selected: _isSelected(_rightOption),
-                      enabled: _canToggle(_rightOption),
-                      showResults: !_vote.canVote,
-                      tone: _DualImageVoteTone.trailing,
-                      onTap: _canToggle(_rightOption)
-                          ? () => _toggle(_rightOption)
-                          : null,
-                    ),
-                  ],
-                );
-              }
-
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: _DualImageVoteOptionCard(
-                      option: _leftOption,
-                      selected: _isSelected(_leftOption),
-                      enabled: _canToggle(_leftOption),
-                      showResults: !_vote.canVote,
-                      tone: _DualImageVoteTone.leading,
-                      onTap: _canToggle(_leftOption)
-                          ? () => _toggle(_leftOption)
-                          : null,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _DualImageVoteOptionCard(
-                      option: _rightOption,
-                      selected: _isSelected(_rightOption),
-                      enabled: _canToggle(_rightOption),
-                      showResults: !_vote.canVote,
-                      tone: _DualImageVoteTone.trailing,
-                      onTap: _canToggle(_rightOption)
-                          ? () => _toggle(_rightOption)
-                          : null,
-                    ),
-                  ),
-                ],
-              );
-            },
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _DualImageVoteOptionCard(
+                  option: _leftOption,
+                  selected: _isSelected(_leftOption),
+                  enabled: _canToggle(_leftOption),
+                  showResults: !_vote.canVote,
+                  tone: _DualImageVoteTone.leading,
+                  onTap: _canToggle(_leftOption)
+                      ? () => _toggle(_leftOption)
+                      : null,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _DualImageVoteOptionCard(
+                  option: _rightOption,
+                  selected: _isSelected(_rightOption),
+                  enabled: _canToggle(_rightOption),
+                  showResults: !_vote.canVote,
+                  tone: _DualImageVoteTone.trailing,
+                  onTap: _canToggle(_rightOption)
+                      ? () => _toggle(_rightOption)
+                      : null,
+                ),
+              ),
+            ],
           ),
           if (!_vote.canVote) ...[
             const SizedBox(height: 16),
