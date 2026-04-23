@@ -75,18 +75,24 @@ class ComposerEmotionCategory {
 
 @immutable
 class ComposerEmotion {
+  final String? id;
   final String title;
   final String url;
 
-  const ComposerEmotion({required this.title, required this.url});
+  const ComposerEmotion({this.id, required this.title, required this.url});
 
   factory ComposerEmotion.fromJson(Map<String, dynamic> json) {
+    final rawId = json['id']?.toString().trim();
     final title = json['title']?.toString().trim() ?? '';
     final url = json['url']?.toString().trim() ?? '';
     if (url.isEmpty) {
       return const ComposerEmotion(title: '', url: '');
     }
-    return ComposerEmotion(title: title.isEmpty ? '未命名表情' : title, url: url);
+    return ComposerEmotion(
+      id: rawId == null || rawId.isEmpty ? null : rawId,
+      title: title.isEmpty ? '未命名表情' : title,
+      url: url,
+    );
   }
 }
 

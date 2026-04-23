@@ -304,6 +304,7 @@ extension AppNavigationExtensions on BuildContext {
   Future<T?> pushPhotoGallery<T>({
     required List<String> imageUrls,
     required int initialIndex,
+    List<String>? saveImageUrls,
     List<Object>? heroTags,
   }) {
     final router = maybeGoRouter;
@@ -315,6 +316,9 @@ extension AppNavigationExtensions on BuildContext {
       AppRoutes.photoGalleryPath,
       extra: PhotoGalleryRouteData(
         imageUrls: List<String>.unmodifiable(imageUrls),
+        saveImageUrls: saveImageUrls == null
+            ? null
+            : List<String>.unmodifiable(saveImageUrls),
         initialIndex: initialIndex,
         heroTags: heroTags == null ? null : List<Object>.unmodifiable(heroTags),
       ).toExtra(),

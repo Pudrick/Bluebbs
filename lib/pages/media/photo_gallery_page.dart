@@ -1,5 +1,6 @@
 import 'package:bluefish/services/media/media_save_service.dart';
 import 'package:bluefish/viewModels/app_settings_view_model.dart';
+import 'package:bluefish/viewModels/composer_emotion_catalog_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:photo_view/photo_view.dart';
 import 'package:photo_view/photo_view_gallery.dart';
@@ -7,16 +8,20 @@ import 'package:provider/provider.dart';
 
 class PhotoGalleryPage extends StatefulWidget {
   final List<String> imageUrls;
+  final List<String>? saveImageUrls;
   final List<Object>? heroTags;
   final int initialIndex;
   final MediaSaveService? mediaSaveService;
+  final ComposerEmotionCatalogController? emotionCatalogController;
 
   const PhotoGalleryPage({
     super.key,
     required this.imageUrls,
+    this.saveImageUrls,
     required this.initialIndex,
     this.heroTags,
     this.mediaSaveService,
+    this.emotionCatalogController,
   });
 
   @override
@@ -26,14 +31,30 @@ class PhotoGalleryPage extends StatefulWidget {
 class _PhotoGalleryPageState extends State<PhotoGalleryPage> {
   MediaSaveService get _mediaSaveService =>
       widget.mediaSaveService ?? context.read<MediaSaveService>();
+  ComposerEmotionCatalogController get _emotionCatalogController =>
+      widget.emotionCatalogController ??
+      context.read<ComposerEmotionCatalogController>();
   late PageController _pageController;
   late int _currentIndex;
+  bool _isAddingFavorite = false;
   bool _isSaving = false;
 
   Object _heroTagAt(int index) {
     final heroTags = widget.heroTags;
     if (heroTags != null && index >= 0 && index < heroTags.length) {
       return heroTags[index];
+    }
+
+    return widget.imageUrls[index];
+  }
+
+  String _saveImageUrlAt(int index) {
+    final saveImageUrls = widget.saveImageUrls;
+    if (saveImageUrls != null &&
+        index >= 0 &&
+        index < saveImageUrls.length &&
+        saveImageUrls[index].trim().isNotEmpty) {
+      return saveImageUrls[index];
     }
 
     return widget.imageUrls[index];
@@ -57,7 +78,7 @@ class _PhotoGalleryPageState extends State<PhotoGalleryPage> {
       return;
     }
 
-    final imageUrl = widget.imageUrls[_currentIndex];
+    final imageUrl = _saveImageUrlAt(_currentIndex);
     final settings = context.read<AppSettingsViewModel>().settings;
     setState(() {
       _isSaving = true;
@@ -86,6 +107,36 @@ class _PhotoGalleryPageState extends State<PhotoGalleryPage> {
       if (mounted) {
         setState(() {
           _isSaving = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _addCurrentImageToFavorites() async {
+    if (_isAddingFavorite) {
+      return;
+    }
+
+    final imageUrl = widget.imageUrls[_currentIndex];
+    setState(() {
+      _isAddingFavorite = true;
+    });
+
+    try {
+      await _emotionCatalogController.addFavoriteImageUrl(imageUrl);
+      if (!mounted) {
+        return;
+      }
+      _showSnackBar('已加入收藏');
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      _showSnackBar('加入收藏失败，请稍后重试。');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isAddingFavorite = false;
         });
       }
     }
@@ -166,6 +217,19 @@ class _PhotoGalleryPageState extends State<PhotoGalleryPage> {
                 ),
                 const SizedBox(width: 12),
                 _GalleryActionButton(
+                  buttonKey: const ValueKey(
+                    'photo-gallery-add-favorite-button',
+                  ),
+                  tooltip: _isAddingFavorite ? '正在加入收藏' : '加入收藏',
+                  icon: _isAddingFavorite
+                      ? Icons.hourglass_top_rounded
+                      : Icons.star_rounded,
+                  onPressed: _isAddingFavorite
+                      ? null
+                      : _addCurrentImageToFavorites,
+                ),
+                const SizedBox(width: 12),
+                _GalleryActionButton(
                   tooltip: _isSaving ? '正在保存' : '保存至本地',
                   icon: _isSaving
                       ? Icons.downloading_rounded
@@ -182,11 +246,13 @@ class _PhotoGalleryPageState extends State<PhotoGalleryPage> {
 }
 
 class _GalleryActionButton extends StatelessWidget {
+  final Key? buttonKey;
   final String tooltip;
   final IconData icon;
   final VoidCallback? onPressed;
 
   const _GalleryActionButton({
+    this.buttonKey,
     required this.tooltip,
     required this.icon,
     required this.onPressed,
@@ -197,6 +263,7 @@ class _GalleryActionButton extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: IconButton.filledTonal(
+        key: buttonKey,
         onPressed: onPressed,
         style: IconButton.styleFrom(
           backgroundColor: Colors.black.withValues(alpha: 0.48),

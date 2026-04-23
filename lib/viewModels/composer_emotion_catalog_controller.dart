@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../models/composer/composer_emotion_catalog.dart';
 import '../services/composer/composer_emotion_cache_manager.dart';
+import '../userdata/favorite_emotion_store.dart';
 import 'app_settings_view_model.dart';
 
 typedef EmotionAssetLoader = Future<String> Function(String assetPath);
@@ -14,19 +15,28 @@ typedef EmotionFileLoader = Future<String> Function(String filePath);
 
 class ComposerEmotionCatalogController extends ChangeNotifier {
   static const String defaultAssetPath = 'lib/userdata/emotions.json';
+  static const String favoriteCategoryLabel = '收藏';
+  static const String configuredFavoriteCategoryLabel = '收藏（配置）';
 
   final BaseCacheManager _cacheManager;
   final EmotionAssetLoader _assetLoader;
   final EmotionFileLoader _fileLoader;
+  final FavoriteEmotionStore _favoriteEmotionStore;
+  final ComposerEmotionCatalog? _initialCatalogFallback;
 
   ComposerEmotionCatalog _catalog = const ComposerEmotionCatalog(
     categories: <ComposerEmotionCategory>[],
   );
+  ComposerEmotionCatalog _baseCatalog = const ComposerEmotionCatalog(
+    categories: <ComposerEmotionCategory>[],
+  );
+  FavoriteEmotionSnapshot _favoriteSnapshot = const FavoriteEmotionSnapshot();
   AppSettingsViewModel? _settingsViewModel;
   String? _customConfigFilePath;
   String? _errorMessage;
   bool _isLoading = false;
   bool _isInitialized = false;
+  bool _hasLoadedFavoriteSnapshot = false;
   bool _isDisposed = false;
   int _cacheRevision = 0;
   int _loadGeneration = 0;
@@ -35,12 +45,19 @@ class ComposerEmotionCatalogController extends ChangeNotifier {
     BaseCacheManager? cacheManager,
     EmotionAssetLoader? assetLoader,
     EmotionFileLoader? fileLoader,
+    FavoriteEmotionStore? favoriteEmotionStore,
     ComposerEmotionCatalog? initialCatalog,
   }) : _cacheManager = cacheManager ?? ComposerEmotionCacheManager.instance,
        _assetLoader = assetLoader ?? rootBundle.loadString,
-       _fileLoader = fileLoader ?? _defaultFileLoader {
+       _fileLoader = fileLoader ?? _defaultFileLoader,
+       _favoriteEmotionStore = favoriteEmotionStore ?? FavoriteEmotionStore(),
+       _initialCatalogFallback = initialCatalog {
     if (initialCatalog != null) {
-      _catalog = initialCatalog;
+      _baseCatalog = initialCatalog;
+      _catalog = _composeEffectiveCatalog(
+        baseCatalog: initialCatalog,
+        favoriteSnapshot: _favoriteSnapshot,
+      );
       _isInitialized = true;
     }
   }
@@ -51,11 +68,13 @@ class ComposerEmotionCatalogController extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
   String? get customConfigFilePath => _customConfigFilePath;
   BaseCacheManager get cacheManager => _cacheManager;
+  bool get hasFavoriteRecords => _favoriteSnapshot.items.isNotEmpty;
   bool get isUsingCustomConfig =>
       _customConfigFilePath != null && _customConfigFilePath!.trim().isNotEmpty;
 
-  String get activeSourceDescription =>
-      isUsingCustomConfig ? _customConfigFilePath! : defaultAssetPath;
+  String get activeSourceDescription => isUsingCustomConfig
+      ? _customConfigFilePath ?? defaultAssetPath
+      : defaultAssetPath;
 
   String cacheKeyFor(String url) => 'emotion:$_cacheRevision:$url';
 
@@ -64,20 +83,22 @@ class ComposerEmotionCatalogController extends ChangeNotifier {
     final nextPath = _normalizeCustomConfigPath(
       settingsViewModel.settings.customEmotionConfigFilePath,
     );
-    if (_isInitialized && nextPath == _customConfigFilePath) {
+    if (_isInitialized &&
+        _hasLoadedFavoriteSnapshot &&
+        nextPath == _customConfigFilePath) {
       return Future<void>.value();
     }
-    return _loadCatalog(
+    return _loadResolvedState(
       customConfigFilePath: nextPath,
       allowFallbackToDefault: true,
     );
   }
 
   Future<void> ensureInitialized() {
-    if (_isInitialized) {
+    if (_isInitialized && _hasLoadedFavoriteSnapshot) {
       return Future<void>.value();
     }
-    return _loadCatalog(
+    return _loadResolvedState(
       customConfigFilePath: _customConfigFilePath,
       allowFallbackToDefault: true,
     );
@@ -85,14 +106,15 @@ class ComposerEmotionCatalogController extends ChangeNotifier {
 
   Future<void> updateCustomConfigFilePath(String? rawPath) async {
     final normalizedPath = _normalizeCustomConfigPath(rawPath);
-    final catalog = normalizedPath == null
-        ? await _loadDefaultCatalog()
-        : await _loadCatalogFromFile(normalizedPath);
+    final baseCatalog = await _loadBaseCatalogForPath(normalizedPath);
+    final favoriteSnapshot = await _favoriteEmotionStore.load();
 
-    _catalog = catalog;
-    _customConfigFilePath = normalizedPath;
-    _errorMessage = null;
-    _isInitialized = true;
+    _applyResolvedState(
+      baseCatalog: baseCatalog,
+      favoriteSnapshot: favoriteSnapshot,
+      customConfigFilePath: normalizedPath,
+      errorMessage: null,
+    );
     if (!_isDisposed) {
       notifyListeners();
     }
@@ -128,13 +150,47 @@ class ComposerEmotionCatalogController extends ChangeNotifier {
   }
 
   Future<void> reload() {
-    return _loadCatalog(
+    return _loadResolvedState(
       customConfigFilePath: _customConfigFilePath,
       allowFallbackToDefault: true,
     );
   }
 
-  Future<void> _loadCatalog({
+  Future<void> addFavoriteImageUrl(String url) async {
+    if (!_isInitialized || !_hasLoadedFavoriteSnapshot) {
+      await ensureInitialized();
+    }
+
+    final favoriteSnapshot = await _favoriteEmotionStore.append(url);
+    _applyResolvedState(
+      baseCatalog: _baseCatalog,
+      favoriteSnapshot: favoriteSnapshot,
+      customConfigFilePath: _customConfigFilePath,
+      errorMessage: _errorMessage,
+    );
+    if (!_isDisposed) {
+      notifyListeners();
+    }
+  }
+
+  Future<void> deleteFavoriteEmotionRecords(Iterable<String> ids) async {
+    if (!_isInitialized || !_hasLoadedFavoriteSnapshot) {
+      await ensureInitialized();
+    }
+
+    final favoriteSnapshot = await _favoriteEmotionStore.deleteByIds(ids);
+    _applyResolvedState(
+      baseCatalog: _baseCatalog,
+      favoriteSnapshot: favoriteSnapshot,
+      customConfigFilePath: _customConfigFilePath,
+      errorMessage: _errorMessage,
+    );
+    if (!_isDisposed) {
+      notifyListeners();
+    }
+  }
+
+  Future<void> _loadResolvedState({
     required String? customConfigFilePath,
     required bool allowFallbackToDefault,
   }) async {
@@ -145,30 +201,40 @@ class ComposerEmotionCatalogController extends ChangeNotifier {
     }
 
     try {
-      final catalog = customConfigFilePath == null
-          ? await _loadDefaultCatalog()
-          : await _loadCatalogFromFile(customConfigFilePath);
+      final baseCatalog = await _loadBaseCatalogForPath(customConfigFilePath);
+      final favoriteSnapshot = await _favoriteEmotionStore.load();
       if (_shouldIgnoreLoadResult(generation)) {
         return;
       }
 
-      _catalog = catalog;
-      _customConfigFilePath = customConfigFilePath;
-      _errorMessage = null;
-      _isInitialized = true;
+      _applyResolvedState(
+        baseCatalog: baseCatalog,
+        favoriteSnapshot: favoriteSnapshot,
+        customConfigFilePath: customConfigFilePath,
+        errorMessage: null,
+      );
     } on ComposerEmotionCatalogException catch (error) {
+      final favoriteSnapshot = await _favoriteEmotionStore.load();
       if (customConfigFilePath == null) {
         if (_shouldIgnoreLoadResult(generation)) {
           return;
         }
-        _errorMessage = error.message;
-        _isInitialized = true;
+        _applyResolvedState(
+          baseCatalog: _baseCatalog,
+          favoriteSnapshot: favoriteSnapshot,
+          customConfigFilePath: customConfigFilePath,
+          errorMessage: error.message,
+        );
       } else if (!allowFallbackToDefault) {
         if (_shouldIgnoreLoadResult(generation)) {
           return;
         }
-        _errorMessage = error.message;
-        _isInitialized = true;
+        _applyResolvedState(
+          baseCatalog: _baseCatalog,
+          favoriteSnapshot: favoriteSnapshot,
+          customConfigFilePath: customConfigFilePath,
+          errorMessage: error.message,
+        );
         rethrow;
       } else {
         final fallbackCatalog = await _loadDefaultCatalog();
@@ -176,10 +242,12 @@ class ComposerEmotionCatalogController extends ChangeNotifier {
           return;
         }
 
-        _catalog = fallbackCatalog;
-        _customConfigFilePath = customConfigFilePath;
-        _errorMessage = '自定义表情配置读取失败，已回退到内置配置。${error.message}';
-        _isInitialized = true;
+        _applyResolvedState(
+          baseCatalog: fallbackCatalog,
+          favoriteSnapshot: favoriteSnapshot,
+          customConfigFilePath: customConfigFilePath,
+          errorMessage: '自定义表情配置读取失败，已回退到内置配置。${error.message}',
+        );
       }
     } finally {
       if (!_shouldIgnoreLoadResult(generation)) {
@@ -189,6 +257,75 @@ class ComposerEmotionCatalogController extends ChangeNotifier {
         }
       }
     }
+  }
+
+  Future<ComposerEmotionCatalog> _loadBaseCatalogForPath(
+    String? customConfigFilePath,
+  ) {
+    if (customConfigFilePath != null) {
+      return _loadCatalogFromFile(customConfigFilePath);
+    }
+    final initialCatalogFallback = _initialCatalogFallback;
+    if (initialCatalogFallback != null) {
+      return Future<ComposerEmotionCatalog>.value(initialCatalogFallback);
+    }
+    return _loadDefaultCatalog();
+  }
+
+  void _applyResolvedState({
+    required ComposerEmotionCatalog baseCatalog,
+    required FavoriteEmotionSnapshot favoriteSnapshot,
+    required String? customConfigFilePath,
+    required String? errorMessage,
+  }) {
+    _baseCatalog = baseCatalog;
+    _favoriteSnapshot = favoriteSnapshot;
+    _catalog = _composeEffectiveCatalog(
+      baseCatalog: baseCatalog,
+      favoriteSnapshot: favoriteSnapshot,
+    );
+    _customConfigFilePath = customConfigFilePath;
+    _errorMessage = errorMessage;
+    _isInitialized = true;
+    _hasLoadedFavoriteSnapshot = true;
+  }
+
+  ComposerEmotionCatalog _composeEffectiveCatalog({
+    required ComposerEmotionCatalog baseCatalog,
+    required FavoriteEmotionSnapshot favoriteSnapshot,
+  }) {
+    final favoriteCategory = ComposerEmotionCategory(
+      category: favoriteCategoryLabel,
+      emotions: favoriteSnapshot.items
+          .map(
+            (item) =>
+                ComposerEmotion(id: item.id, title: item.title, url: item.url),
+          )
+          .toList(growable: false),
+    );
+    final normalizedBaseCategories = baseCatalog.categories
+        .map(_normalizeBaseCategory)
+        .toList(growable: false);
+
+    return ComposerEmotionCatalog(
+      categories: <ComposerEmotionCategory>[
+        favoriteCategory,
+        ...normalizedBaseCategories,
+      ],
+    );
+  }
+
+  ComposerEmotionCategory _normalizeBaseCategory(
+    ComposerEmotionCategory category,
+  ) {
+    if (category.label != favoriteCategoryLabel) {
+      return category;
+    }
+
+    return ComposerEmotionCategory(
+      category: configuredFavoriteCategoryLabel,
+      emotions: category.emotions,
+    );
   }
 
   Future<ComposerEmotionCatalog> _loadDefaultCatalog() async {

@@ -25,6 +25,7 @@ final mediaRoutes = <RouteBase>[
         key: state.pageKey,
         child: PhotoGalleryPage(
           imageUrls: routeData.imageUrls,
+          saveImageUrls: routeData.saveImageUrls,
           initialIndex: routeData.initialIndex,
           heroTags: routeData.heroTags,
         ),

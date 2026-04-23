@@ -46,6 +46,7 @@ class BluefishHtmlWidget extends StatelessWidget {
         : const _PreparedImageGalleryHtml(
             html: null,
             imageUrls: <String>[],
+            saveImageUrls: null,
             heroTags: null,
           );
     final renderedHtml = galleryData.html ?? dicePreparedHtml;
@@ -62,6 +63,7 @@ class BluefishHtmlWidget extends StatelessWidget {
               ? (context, galleryIndex) => _openPhotoGallery(
                   context,
                   imageUrls: galleryData.imageUrls,
+                  saveImageUrls: galleryData.saveImageUrls,
                   heroTags: galleryData.heroTags,
                   initialIndex: galleryIndex,
                 )
@@ -151,6 +153,7 @@ class BluefishHtmlWidget extends StatelessWidget {
   _PreparedImageGalleryHtml _prepareImageGalleryHtml(String sourceHtml) {
     final fragment = html_parser.parseFragment(sourceHtml);
     final imageUrls = <String>[];
+    final saveImageUrls = <String>[];
     final imageHeroScope = this.imageHeroScope;
     final heroTags = imageHeroScope == null ? null : <Object>[];
 
@@ -162,6 +165,7 @@ class BluefishHtmlWidget extends StatelessWidget {
 
       final galleryIndex = imageUrls.length;
       imageUrls.add(normalizedUrl);
+      saveImageUrls.add(_resolveSaveImageUrl(element, normalizedUrl));
       element.attributes[bluefishGalleryIndexAttribute] = galleryIndex
           .toString();
 
@@ -176,6 +180,7 @@ class BluefishHtmlWidget extends StatelessWidget {
       return const _PreparedImageGalleryHtml(
         html: null,
         imageUrls: <String>[],
+        saveImageUrls: null,
         heroTags: null,
       );
     }
@@ -183,6 +188,7 @@ class BluefishHtmlWidget extends StatelessWidget {
     return _PreparedImageGalleryHtml(
       html: fragment.outerHtml,
       imageUrls: List.unmodifiable(imageUrls),
+      saveImageUrls: List.unmodifiable(saveImageUrls),
       heroTags: heroTags == null ? null : List.unmodifiable(heroTags),
     );
   }
@@ -200,9 +206,57 @@ class BluefishHtmlWidget extends StatelessWidget {
     return trimmed;
   }
 
+  String _resolveSaveImageUrl(dom.Element element, String fallbackUrl) {
+    for (final attributeName in _preferredOriginalImageAttributes) {
+      final normalizedUrl = _normalizeImageUrl(
+        element.attributes[attributeName],
+      );
+      if (normalizedUrl != null) {
+        return normalizedUrl;
+      }
+    }
+
+    return _stripAliyunImageProcessQuery(fallbackUrl) ?? fallbackUrl;
+  }
+
+  String? _stripAliyunImageProcessQuery(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null) {
+      return null;
+    }
+
+    final retainedEntries = <MapEntry<String, String>>[];
+    var removedProcessQuery = false;
+    for (final entry in uri.queryParametersAll.entries) {
+      if (entry.key.toLowerCase() == 'x-oss-process') {
+        removedProcessQuery = true;
+        continue;
+      }
+      for (final value in entry.value) {
+        retainedEntries.add(MapEntry(entry.key, value));
+      }
+    }
+
+    if (!removedProcessQuery) {
+      return null;
+    }
+
+    final nextQuery = retainedEntries.isEmpty
+        ? null
+        : retainedEntries
+              .map(
+                (entry) =>
+                    '${Uri.encodeQueryComponent(entry.key)}='
+                    '${Uri.encodeQueryComponent(entry.value)}',
+              )
+              .join('&');
+    return uri.replace(query: nextQuery).toString();
+  }
+
   void _openPhotoGallery(
     BuildContext context, {
     required List<String> imageUrls,
+    required List<String>? saveImageUrls,
     required List<Object>? heroTags,
     required int initialIndex,
   }) {
@@ -214,6 +268,7 @@ class BluefishHtmlWidget extends StatelessWidget {
 
     context.pushPhotoGallery(
       imageUrls: imageUrls,
+      saveImageUrls: saveImageUrls,
       heroTags: heroTags,
       initialIndex: initialIndex,
     );
@@ -223,14 +278,25 @@ class BluefishHtmlWidget extends StatelessWidget {
 class _PreparedImageGalleryHtml {
   final String? html;
   final List<String> imageUrls;
+  final List<String>? saveImageUrls;
   final List<Object>? heroTags;
 
   const _PreparedImageGalleryHtml({
     required this.html,
     required this.imageUrls,
+    required this.saveImageUrls,
     required this.heroTags,
   });
 }
+
+const List<String> _preferredOriginalImageAttributes = <String>[
+  'data-origin',
+  'data-original',
+  'data-original-src',
+  'data-origin-src',
+  'data-gif-src',
+  'data-actualsrc',
+];
 
 final RegExp _escapedDiceProtocolPattern = RegExp(
   r'<[\s\uFEFF]*dice'
