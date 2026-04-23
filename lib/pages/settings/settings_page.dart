@@ -4,22 +4,16 @@ import 'package:bluefish/models/app_settings.dart';
 import 'package:bluefish/pages/settings/debug_cookie_page.dart';
 import 'package:bluefish/router/app_routes.dart';
 import 'package:bluefish/services/media/media_save_service.dart';
+import 'package:bluefish/theme/theme_color_options.dart';
 import 'package:bluefish/userdata/theme_settings.dart';
 import 'package:bluefish/viewModels/app_settings_view_model.dart';
+import 'package:bluefish/widgets/common/color_picker_dialog.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
-
-  static const List<int> _seedColors = <int>[
-    0xFF0B6E4F,
-    0xFF005B99,
-    0xFF8E4B10,
-    0xFF7A1F3D,
-    0xFF5A3E9E,
-  ];
   static const List<_MessageBadgeRefreshOption> _messageBadgeRefreshOptions =
       <_MessageBadgeRefreshOption>[
         _MessageBadgeRefreshOption(seconds: 0, label: '关闭'),
@@ -35,7 +29,7 @@ class SettingsPage extends StatelessWidget {
       builder: (dialogContext) {
         return AlertDialog(
           title: const Text('打开高级设置'),
-          content: const Text('通常不需要手动修改这些设置，除非你知道这是什么。'),
+          content: const Text('通常不需要手动修改这些设置。'),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -166,12 +160,34 @@ class SettingsPage extends StatelessWidget {
     return '${(refreshIntervalSeconds / 60).toStringAsFixed(0)} 分钟';
   }
 
+  Future<void> _openCustomThemeColorDialog(
+    BuildContext context, {
+    required AppSettingsViewModel settingsViewModel,
+  }) async {
+    final result = await showColorPickerDialog(
+      context: context,
+      title: '自定义主题色',
+      initialColor: settingsViewModel.settings.seedColor,
+      initialMode: ColorPickerDialogMode.custom,
+    );
+    final color = result?.color;
+    if (color == null) {
+      return;
+    }
+
+    await settingsViewModel.updateSeedColor(color.toARGB32());
+  }
+
   @override
   Widget build(BuildContext context) {
     return Consumer2<AppSettingsViewModel, AuthSessionManager>(
       builder: (context, settingsViewModel, authSessionManager, _) {
         final settings = settingsViewModel.settings;
         final isAndroid = Theme.of(context).platform == TargetPlatform.android;
+        final selectedThemeColorOption = findPredefinedThemeColorOptionByValue(
+          settings.seedColorValue,
+        );
+        final isCustomThemeSelected = selectedThemeColorOption == null;
 
         return Scaffold(
           appBar: AppBar(title: const Text('设置')),
@@ -206,14 +222,39 @@ class SettingsPage extends StatelessWidget {
                       spacing: 12,
                       runSpacing: 12,
                       children: [
-                        for (final colorValue in _seedColors)
+                        for (final option in predefinedThemeColorOptions)
                           _ThemeColorChip(
-                            colorValue: colorValue,
-                            selected: settings.seedColorValue == colorValue,
+                            optionId: option.id,
+                            name: option.name,
+                            colorValue: option.colorValue,
+                            selected:
+                                settings.seedColorValue == option.colorValue,
+                            actionLabel:
+                                settings.seedColorValue == option.colorValue
+                                ? '已选'
+                                : '选择',
                             onTap: () {
-                              settingsViewModel.updateSeedColor(colorValue);
+                              settingsViewModel.updateSeedColor(
+                                option.colorValue,
+                              );
                             },
                           ),
+                        _ThemeColorChip(
+                          optionId: 'custom',
+                          name: '自定义',
+                          colorValue: settings.seedColorValue,
+                          selected: isCustomThemeSelected,
+                          actionLabel: isCustomThemeSelected ? '已选' : '编辑',
+                          secondaryLabel: isCustomThemeSelected
+                              ? '#${colorToHex(settings.seedColor).toUpperCase()}'
+                              : '使用颜色选择器',
+                          onTap: () {
+                            _openCustomThemeColorDialog(
+                              context,
+                              settingsViewModel: settingsViewModel,
+                            );
+                          },
+                        ),
                       ],
                     ),
                   ],
@@ -355,7 +396,7 @@ class SettingsPage extends StatelessWidget {
                       key: const ValueKey('settings-message-badge-light'),
                       leading: const Icon(Icons.thumb_up_alt_outlined),
                       title: const Text('点亮/推荐'),
-                      subtitle: const Text('橙色 badge。'),
+                      subtitle: const Text('橙点提示。'),
                       value: settings.showLightUnreadBadge,
                       onChanged: settingsViewModel.updateShowLightUnreadBadge,
                     ),
@@ -364,7 +405,7 @@ class SettingsPage extends StatelessWidget {
                       key: const ValueKey('settings-message-badge-follow'),
                       leading: const Icon(Icons.person_add_alt_1_outlined),
                       title: const Text('新增关注'),
-                      subtitle: const Text('蓝色 badge，当前仅显示提醒。'),
+                      subtitle: const Text('蓝点提示，当前仅显示提醒。'),
                       value: settings.showFollowUnreadBadge,
                       onChanged: settingsViewModel.updateShowFollowUnreadBadge,
                     ),
@@ -373,7 +414,7 @@ class SettingsPage extends StatelessWidget {
                       key: const ValueKey('settings-message-badge-reply'),
                       leading: const Icon(Icons.reply_rounded),
                       title: const Text('新回复'),
-                      subtitle: const Text('红色 badge。'),
+                      subtitle: const Text('红点提示。'),
                       value: settings.showReplyUnreadBadge,
                       onChanged: settingsViewModel.updateShowReplyUnreadBadge,
                     ),
@@ -382,7 +423,7 @@ class SettingsPage extends StatelessWidget {
                       key: const ValueKey('settings-message-badge-private'),
                       leading: const Icon(Icons.mark_chat_unread_outlined),
                       title: const Text('私信未读'),
-                      subtitle: const Text('灰色 badge'),
+                      subtitle: const Text('灰点提示。'),
                       value: settings.showPrivateMessageUnreadBadge,
                       onChanged:
                           settingsViewModel.updateShowPrivateMessageUnreadBadge,
@@ -467,7 +508,7 @@ class SettingsPage extends StatelessWidget {
                               ),
                       ),
                       trailing: isAndroid
-                          ? const _DisabledActionLabel(label: '不可点击')
+                          ? const _DisabledActionLabel(label: '不可用')
                           : const Icon(Icons.chevron_right_rounded),
                       enabled: !isAndroid,
                       onTap: isAndroid
@@ -799,13 +840,21 @@ class _MessageBadgeRefreshOption {
 }
 
 class _ThemeColorChip extends StatelessWidget {
+  final String optionId;
+  final String name;
   final int colorValue;
   final bool selected;
+  final String actionLabel;
+  final String? secondaryLabel;
   final VoidCallback onTap;
 
   const _ThemeColorChip({
+    required this.optionId,
+    required this.name,
     required this.colorValue,
     required this.selected,
+    required this.actionLabel,
+    this.secondaryLabel,
     required this.onTap,
   });
 
@@ -813,34 +862,115 @@ class _ThemeColorChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = Color(colorValue);
     final colorScheme = Theme.of(context).colorScheme;
+    final selectedForegroundColor =
+        ThemeData.estimateBrightnessForColor(color) == Brightness.dark
+        ? Colors.white
+        : Colors.black87;
+    final contentColor = selected
+        ? selectedForegroundColor
+        : colorScheme.onSurface;
 
-    return Material(
-      color: selected ? color : color.withValues(alpha: 0.14),
-      borderRadius: BorderRadius.circular(999),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 18,
-                height: 18,
-                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minWidth: 164),
+      child: Material(
+        key: ValueKey<String>('settings-theme-color-$optionId'),
+        color: selected ? color : colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(20),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Ink(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: selected
+                    ? color.withValues(alpha: 0.85)
+                    : colorScheme.outlineVariant.withValues(alpha: 0.4),
               ),
-              const SizedBox(width: 8),
-              Text(
-                selected ? '已选' : '选择',
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  color: selected
-                      ? colorScheme.onPrimary
-                      : colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w700,
-                ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 20,
+                    height: 20,
+                    decoration: BoxDecoration(
+                      color: color,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: selected
+                            ? selectedForegroundColor.withValues(alpha: 0.28)
+                            : colorScheme.outlineVariant.withValues(alpha: 0.5),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name,
+                          key: ValueKey<String>(
+                            'settings-theme-color-$optionId-label',
+                          ),
+                          style: Theme.of(context).textTheme.labelLarge
+                              ?.copyWith(
+                                color: contentColor,
+                                fontWeight: FontWeight.w800,
+                              ),
+                        ),
+                        if (secondaryLabel != null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            secondaryLabel!,
+                            key: ValueKey<String>(
+                              'settings-theme-color-$optionId-secondary',
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(
+                                  color: selected
+                                      ? contentColor.withValues(alpha: 0.8)
+                                      : colorScheme.onSurfaceVariant,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? selectedForegroundColor.withValues(alpha: 0.16)
+                          : colorScheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      actionLabel,
+                      key: ValueKey<String>(
+                        'settings-theme-color-$optionId-action',
+                      ),
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: selected
+                            ? selectedForegroundColor
+                            : colorScheme.onPrimaryContainer,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),

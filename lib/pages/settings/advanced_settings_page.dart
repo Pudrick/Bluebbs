@@ -1,6 +1,7 @@
 import 'package:bluefish/network/api_config.dart';
 import 'package:bluefish/models/app_settings.dart';
 import 'package:bluefish/models/composer/composer_emotion_catalog.dart';
+import 'package:bluefish/services/composer/emotion_config_file_service.dart';
 import 'package:bluefish/services/composer/emotion_config_update_service.dart';
 import 'package:bluefish/services/thread/reply_page_locator_log_sink.dart';
 import 'package:bluefish/viewModels/app_settings_view_model.dart';
@@ -16,6 +17,8 @@ String _formatVideoUploadConfigRefreshIntervalHours(int hours) {
   }
   return '$hours 小时';
 }
+
+enum _EmotionConfigFileAction { chooseFile, useBuiltIn }
 
 class AdvancedSettingsPage extends StatelessWidget {
   const AdvancedSettingsPage({super.key});
@@ -199,32 +202,60 @@ class AdvancedSettingsPage extends StatelessWidget {
       ..showSnackBar(const SnackBar(content: Text('已清除表情缓存。')));
   }
 
-  Future<void> _openCustomEmotionConfigDialog(
+  Future<void> _openCustomEmotionConfigPicker(
     BuildContext context,
     AppSettingsViewModel settingsViewModel,
     ComposerEmotionCatalogController? emotionController,
   ) async {
-    final submittedValue = await showDialog<String?>(
+    final selectedAction = await showDialog<_EmotionConfigFileAction>(
       context: context,
       builder: (dialogContext) {
-        return _EmotionConfigFileDialog(
-          initialValue: settingsViewModel.settings.customEmotionConfigFilePath,
-        );
+        return const _EmotionConfigFileActionDialog();
       },
     );
 
-    if (submittedValue == null) {
+    if (selectedAction == null) {
       return;
     }
 
+    if (!context.mounted) {
+      return;
+    }
+
+    final emotionConfigFileService = context.read<EmotionConfigFileService>();
+    final currentConfigFilePath =
+        settingsViewModel.settings.customEmotionConfigFilePath;
+    String? nextConfigFilePath;
+
     try {
+      if (selectedAction == _EmotionConfigFileAction.useBuiltIn) {
+        await emotionConfigFileService.clearManagedConfigFile(
+          currentConfigFilePath,
+        );
+        nextConfigFilePath = null;
+      } else {
+        nextConfigFilePath = await emotionConfigFileService
+            .pickCustomConfigFile(currentConfigFilePath: currentConfigFilePath);
+        if (nextConfigFilePath == null) {
+          return;
+        }
+      }
+
       if (emotionController != null) {
-        await emotionController.updateCustomConfigFilePath(submittedValue);
+        await emotionController.updateCustomConfigFilePath(nextConfigFilePath);
       } else {
         await settingsViewModel.updateCustomEmotionConfigFilePath(
-          submittedValue,
+          nextConfigFilePath,
         );
       }
+    } on EmotionConfigFileException catch (error) {
+      if (!context.mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(error.message)));
+      return;
     } on ComposerEmotionCatalogException catch (error) {
       if (!context.mounted) {
         return;
@@ -239,8 +270,9 @@ class AdvancedSettingsPage extends StatelessWidget {
       return;
     }
 
-    final normalizedValue = submittedValue.trim();
-    final message = normalizedValue.isEmpty ? '已恢复内置表情配置。' : '已更新表情配置文件。';
+    final message = selectedAction == _EmotionConfigFileAction.useBuiltIn
+        ? '已恢复内置表情配置。'
+        : '已更新表情配置文件。';
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
@@ -347,7 +379,7 @@ class AdvancedSettingsPage extends StatelessWidget {
         final emotionController = _maybeReadEmotionController(context);
         final emotionConfigSubtitle =
             settings.customEmotionConfigFilePath == null
-            ? '当前使用内置配置：${ComposerEmotionCatalogController.defaultAssetPath}'
+            ? '当前使用内置配置'
             : '当前自定义配置：${settings.customEmotionConfigFilePath}';
 
         return Scaffold(
@@ -357,7 +389,7 @@ class AdvancedSettingsPage extends StatelessWidget {
             children: [
               DecoratedBox(
                 decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.errorContainer,
+                  color: Theme.of(context).colorScheme.secondaryContainer,
                   borderRadius: BorderRadius.circular(24),
                 ),
                 child: Padding(
@@ -367,17 +399,19 @@ class AdvancedSettingsPage extends StatelessWidget {
                     children: [
                       Icon(
                         Icons.warning_amber_rounded,
-                        color: Theme.of(context).colorScheme.onErrorContainer,
+                        color: Theme.of(
+                          context,
+                        ).colorScheme.onSecondaryContainer,
                       ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          '通常不需要手动修改这些设置，除非你知道这是什么。',
+                          '通常不需要手动修改这些设置。',
                           style: Theme.of(context).textTheme.bodyMedium
                               ?.copyWith(
                                 color: Theme.of(
                                   context,
-                                ).colorScheme.onErrorContainer,
+                                ).colorScheme.onSecondaryContainer,
                               ),
                         ),
                       ),
@@ -417,7 +451,7 @@ class AdvancedSettingsPage extends StatelessWidget {
                       ),
                       trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: () {
-                        _openCustomEmotionConfigDialog(
+                        _openCustomEmotionConfigPicker(
                           context,
                           settingsViewModel,
                           emotionController,
@@ -711,9 +745,7 @@ class AdvancedSettingsPage extends StatelessWidget {
                     SwitchListTile.adaptive(
                       secondary: const Icon(Icons.thumb_up_alt_outlined),
                       title: const Text('自动探测主贴推荐状态'),
-                      subtitle: const Text(
-                        '开启后帖子页会切换到自动探测模式。当前仅保留入口，实际探测流程待接入。',
-                      ),
+                      subtitle: const Text('开启后帖子页会切换到自动探测模式。'),
                       value: settings.autoProbeThreadRecommendStatus,
                       onChanged: (value) {
                         settingsViewModel.updateAutoProbeThreadRecommendStatus(
@@ -733,13 +765,7 @@ class AdvancedSettingsPage extends StatelessWidget {
                     ),
                     if (settings.generateJumpLogs) ...[
                       const Divider(height: 1),
-                      const ListTile(
-                        leading: Icon(Icons.folder_open_rounded),
-                        title: Text('跳转日志保存目录'),
-                        subtitle: Text(
-                          '当前项目/${ReplyPageLocatorLogSink.defaultRelativeDirectory}/${ReplyPageLocatorLogSink.defaultFileName}',
-                        ),
-                      ),
+                      const _JumpLogDirectoryTile(),
                     ],
                   ],
                 ),
@@ -776,6 +802,42 @@ class AdvancedSettingsPage extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+class _JumpLogDirectoryTile extends StatefulWidget {
+  const _JumpLogDirectoryTile();
+
+  @override
+  State<_JumpLogDirectoryTile> createState() => _JumpLogDirectoryTileState();
+}
+
+class _JumpLogDirectoryTileState extends State<_JumpLogDirectoryTile> {
+  late final Future<String> _directoryPathFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _directoryPathFuture = ReplyPageLocatorLogSink().resolveLogDirectoryPath();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      leading: const Icon(Icons.folder_open_rounded),
+      title: const Text('跳转日志保存目录'),
+      subtitle: FutureBuilder<String>(
+        future: _directoryPathFuture,
+        builder: (context, snapshot) {
+          final subtitle = switch (snapshot.connectionState) {
+            ConnectionState.done when snapshot.hasData => snapshot.data!,
+            ConnectionState.done => '无法确定保存目录',
+            _ => '正在解析保存目录...',
+          };
+          return Text(subtitle);
+        },
+      ),
     );
   }
 }
@@ -849,30 +911,8 @@ class _ApiVersionOverrideDialogState extends State<_ApiVersionOverrideDialog> {
   }
 }
 
-class _EmotionConfigFileDialog extends StatefulWidget {
-  final String? initialValue;
-
-  const _EmotionConfigFileDialog({this.initialValue});
-
-  @override
-  State<_EmotionConfigFileDialog> createState() =>
-      _EmotionConfigFileDialogState();
-}
-
-class _EmotionConfigFileDialogState extends State<_EmotionConfigFileDialog> {
-  late final TextEditingController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(text: widget.initialValue ?? '');
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
+class _EmotionConfigFileActionDialog extends StatelessWidget {
+  const _EmotionConfigFileActionDialog();
 
   @override
   Widget build(BuildContext context) {
@@ -886,21 +926,8 @@ class _EmotionConfigFileDialogState extends State<_EmotionConfigFileDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '请输入一个 JSON 文件路径，格式可参考 ${ComposerEmotionCatalogController.defaultAssetPath}。留空后会恢复内置表情配置。',
+                '请选择一个本地 JSON 文件，格式可参考 ${ComposerEmotionCatalogController.defaultAssetPath}。如需停用自定义配置，也可以直接恢复到内置表情配置。',
                 style: Theme.of(context).textTheme.bodyMedium,
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey(
-                  'advanced-settings-emotion-config-path-field',
-                ),
-                controller: _controller,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'JSON 文件路径',
-                  hintText: r'C:\Users\Example\emotion-config.json',
-                  border: OutlineInputBorder(),
-                ),
               ),
             ],
           ),
@@ -912,12 +939,14 @@ class _EmotionConfigFileDialogState extends State<_EmotionConfigFileDialog> {
           child: const Text('取消'),
         ),
         TextButton(
-          onPressed: () => Navigator.of(context).pop(''),
+          onPressed: () =>
+              Navigator.of(context).pop(_EmotionConfigFileAction.useBuiltIn),
           child: const Text('使用内置配置'),
         ),
         FilledButton(
-          onPressed: () => Navigator.of(context).pop(_controller.text),
-          child: const Text('保存'),
+          onPressed: () =>
+              Navigator.of(context).pop(_EmotionConfigFileAction.chooseFile),
+          child: const Text('选择文件'),
         ),
       ],
     );

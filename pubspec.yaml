@@ -61,9 +61,11 @@ dependencies:
   vsc_quill_delta_to_html: ^1.0.5
   image_picker: ^1.2.1
   crop_image: ^1.0.17
+  flutter_colorpicker: ^1.1.0
   flutter_inappwebview: ^6.1.5
   cached_network_image_ce: ^4.6.4
   crypto: ^3.0.6
+  file_selector: ^1.1.0
   path_provider: ^2.1.5
   flutter_launcher_icons: ^0.14.4
 

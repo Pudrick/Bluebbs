@@ -83,6 +83,11 @@ class ReplyPageLocatorLogSink implements ReplyPageLocatorLogWriter {
     return file.path;
   }
 
+  Future<String> resolveLogDirectoryPath() async {
+    final file = await _resolveLogFile(createDirectory: false);
+    return file.parent.path;
+  }
+
   Future<void> _writeRecordNow(ReplyPageLocatorLogRecord record) async {
     final file = await _resolveLogFile(createDirectory: true);
     final existingContent = await file.exists()
