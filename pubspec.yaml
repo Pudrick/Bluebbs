@@ -140,4 +140,5 @@ flutter:
 
 flutter_icons:
   android: true
+  windows: true
   image_path: "assets/logo.png"

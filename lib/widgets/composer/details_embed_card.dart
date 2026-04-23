@@ -171,13 +171,6 @@ class _DetailsEmbedCardState extends State<DetailsEmbedCard> {
                                 ),
                               ),
                               const SizedBox(height: 8),
-                              QuillComposerToolbar(
-                                controller: bodyController,
-                                onInsertDivider: insertBodyDivider,
-                                onInsertImagePlaceholder: insertBodyImage,
-                                onInsertDice: insertBodyDice,
-                              ),
-                              const SizedBox(height: 12),
                               SizedBox(
                                 height: editorHeight,
                                 child: Container(
@@ -213,6 +206,13 @@ class _DetailsEmbedCardState extends State<DetailsEmbedCard> {
                                     ),
                                   ),
                                 ),
+                              ),
+                              const SizedBox(height: 12),
+                              QuillComposerToolbar(
+                                controller: bodyController,
+                                onInsertDivider: insertBodyDivider,
+                                onInsertImagePlaceholder: insertBodyImage,
+                                onInsertDice: insertBodyDice,
                               ),
                             ],
                           ),

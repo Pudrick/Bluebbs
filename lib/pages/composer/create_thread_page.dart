@@ -489,16 +489,6 @@ class _RichTextModeSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        QuillComposerToolbar(
-          controller: viewModel.richTextController,
-          onInsertDivider: viewModel.insertDividerEmbed,
-          onInsertDetails: viewModel.insertDetailsEmbed,
-          onInsertDice: viewModel.insertDiceEmbed,
-          onInsertImagePlaceholder: viewModel.pickAndInsertImage,
-          onInsertVideoPlaceholder: viewModel.pickAndInsertVideo,
-          onInsertVote: onOpenVotePanel,
-        ),
-        const SizedBox(height: 12),
         QuillComposerEditor(
           controller: viewModel.richTextController,
           placeholder: '开始输入主贴正文',
@@ -511,10 +501,19 @@ class _RichTextModeSection extends StatelessWidget {
           onEmbedRemoved: viewModel.removeRichTextEmbed,
         ),
         const SizedBox(height: 12),
+        QuillComposerToolbar(
+          controller: viewModel.richTextController,
+          onInsertDivider: viewModel.insertDividerEmbed,
+          onInsertDetails: viewModel.insertDetailsEmbed,
+          onInsertDice: viewModel.insertDiceEmbed,
+          onInsertImagePlaceholder: viewModel.pickAndInsertImage,
+          onInsertVideoPlaceholder: viewModel.pickAndInsertVideo,
+          onInsertVote: onOpenVotePanel,
+        ),
+        const SizedBox(height: 12),
         ComposerAccessoryPanel(
           title: '附件与后续扩展',
-          description:
-              '已选择的图片和视频附件会显示在这里，过大的正文预览会按设置自动缩放。',
+          description: '已选择的图片和视频附件会显示在这里，过大的正文预览会按设置自动缩放。',
           attachments: draft.attachments,
           onRemoveAttachment: viewModel.removeRichTextAttachment,
         ),

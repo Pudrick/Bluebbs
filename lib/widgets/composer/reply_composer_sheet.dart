@@ -639,19 +639,6 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
                                     contextPreview: widget.contextPreview,
                                   ),
                                 if (hasContext) const SizedBox(height: 12),
-                                QuillComposerToolbar(
-                                  controller: _composer.controller,
-                                  onInsertDivider: _composer.insertDividerEmbed,
-                                  onInsertDetails: _insertDetailsEmbed,
-                                  onInsertDice: _insertDiceEmbed,
-                                  onInsertImagePlaceholder: _pickAndInsertImage,
-                                  onInsertVote: _openVotePanel,
-                                  onInsertVideoPlaceholder:
-                                      widget.allowVideoAttachments
-                                      ? _addVideoPlaceholder
-                                      : null,
-                                ),
-                                const SizedBox(height: 12),
                                 QuillComposerEditor(
                                   controller: _composer.controller,
                                   placeholder: widget.placeholder,
@@ -663,6 +650,19 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
                                   onImagePlaceholderChanged:
                                       _updateImagePlaceholderEmbed,
                                   onEmbedRemoved: _removeEmbed,
+                                ),
+                                const SizedBox(height: 12),
+                                QuillComposerToolbar(
+                                  controller: _composer.controller,
+                                  onInsertDivider: _composer.insertDividerEmbed,
+                                  onInsertDetails: _insertDetailsEmbed,
+                                  onInsertDice: _insertDiceEmbed,
+                                  onInsertImagePlaceholder: _pickAndInsertImage,
+                                  onInsertVote: _openVotePanel,
+                                  onInsertVideoPlaceholder:
+                                      widget.allowVideoAttachments
+                                      ? _addVideoPlaceholder
+                                      : null,
                                 ),
                                 const SizedBox(height: 12),
                                 ComposerAccessoryPanel(

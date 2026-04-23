@@ -441,7 +441,7 @@ class SettingsPage extends StatelessWidget {
                               ),
                       ),
                       trailing: isAndroid
-                          ? const _DisabledActionLabel(label: '不可点击')
+                          ? const _DisabledActionLabel(label: '不可用')
                           : const Icon(Icons.chevron_right_rounded),
                       enabled: !isAndroid,
                       onTap: isAndroid
