@@ -7,7 +7,6 @@ import 'package:bluefish/services/media/media_save_service.dart';
 import 'package:bluefish/theme/theme_color_options.dart';
 import 'package:bluefish/userdata/theme_settings.dart';
 import 'package:bluefish/viewModels/app_settings_view_model.dart';
-import 'package:bluefish/widgets/common/color_picker_dialog.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -160,24 +159,6 @@ class SettingsPage extends StatelessWidget {
     return '${(refreshIntervalSeconds / 60).toStringAsFixed(0)} 分钟';
   }
 
-  Future<void> _openCustomThemeColorDialog(
-    BuildContext context, {
-    required AppSettingsViewModel settingsViewModel,
-  }) async {
-    final result = await showColorPickerDialog(
-      context: context,
-      title: '自定义主题色',
-      initialColor: settingsViewModel.settings.seedColor,
-      initialMode: ColorPickerDialogMode.custom,
-    );
-    final color = result?.color;
-    if (color == null) {
-      return;
-    }
-
-    await settingsViewModel.updateSeedColor(color.toARGB32());
-  }
-
   @override
   Widget build(BuildContext context) {
     return Consumer2<AppSettingsViewModel, AuthSessionManager>(
@@ -187,7 +168,7 @@ class SettingsPage extends StatelessWidget {
         final selectedThemeColorOption = findPredefinedThemeColorOptionByValue(
           settings.seedColorValue,
         );
-        final isCustomThemeSelected = selectedThemeColorOption == null;
+        final themeColorSummary = selectedThemeColorOption?.name ?? '自定义';
 
         return Scaffold(
           appBar: AppBar(title: const Text('设置')),
@@ -211,51 +192,18 @@ class SettingsPage extends StatelessWidget {
                       onChanged: settingsViewModel.updateThemePreference,
                     ),
                     const SizedBox(height: 20),
-                    Text(
-                      '主题色',
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
+                    _SettingsActionTile(
+                      key: const ValueKey('settings-theme-colors-entry'),
+                      leading: _ThemeColorPreviewDot(color: settings.seedColor),
+                      title: const Text('主题色'),
+                      subtitle: Text(themeColorSummary),
+                      trailing: _ThemeColorEntryChip(
+                        label: themeColorSummary,
+                        color: settings.seedColor,
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 12,
-                      children: [
-                        for (final option in predefinedThemeColorOptions)
-                          _ThemeColorChip(
-                            optionId: option.id,
-                            name: option.name,
-                            colorValue: option.colorValue,
-                            selected:
-                                settings.seedColorValue == option.colorValue,
-                            actionLabel:
-                                settings.seedColorValue == option.colorValue
-                                ? '已选'
-                                : '选择',
-                            onTap: () {
-                              settingsViewModel.updateSeedColor(
-                                option.colorValue,
-                              );
-                            },
-                          ),
-                        _ThemeColorChip(
-                          optionId: 'custom',
-                          name: '自定义',
-                          colorValue: settings.seedColorValue,
-                          selected: isCustomThemeSelected,
-                          actionLabel: isCustomThemeSelected ? '已选' : '编辑',
-                          secondaryLabel: isCustomThemeSelected
-                              ? '#${colorToHex(settings.seedColor).toUpperCase()}'
-                              : '使用颜色选择器',
-                          onTap: () {
-                            _openCustomThemeColorDialog(
-                              context,
-                              settingsViewModel: settingsViewModel,
-                            );
-                          },
-                        ),
-                      ],
+                      onTap: () {
+                        context.pushThemeColors();
+                      },
                     ),
                   ],
                 ),
@@ -741,6 +689,7 @@ class _SettingsActionTile extends StatelessWidget {
   final VoidCallback? onTap;
 
   const _SettingsActionTile({
+    super.key,
     this.leading,
     this.title,
     this.subtitle,
@@ -839,138 +788,85 @@ class _MessageBadgeRefreshOption {
   });
 }
 
-class _ThemeColorChip extends StatelessWidget {
-  final String optionId;
-  final String name;
-  final int colorValue;
-  final bool selected;
-  final String actionLabel;
-  final String? secondaryLabel;
-  final VoidCallback onTap;
+class _ThemeColorPreviewDot extends StatelessWidget {
+  final Color color;
 
-  const _ThemeColorChip({
-    required this.optionId,
-    required this.name,
-    required this.colorValue,
-    required this.selected,
-    required this.actionLabel,
-    this.secondaryLabel,
-    required this.onTap,
-  });
+  const _ThemeColorPreviewDot({required this.color});
 
   @override
   Widget build(BuildContext context) {
-    final color = Color(colorValue);
-    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      width: 18,
+      height: 18,
+      decoration: BoxDecoration(
+        color: color,
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: Theme.of(
+            context,
+          ).colorScheme.outlineVariant.withValues(alpha: 0.6),
+        ),
+      ),
+    );
+  }
+}
+
+class _ThemeColorEntryChip extends StatelessWidget {
+  final String label;
+  final Color color;
+
+  const _ThemeColorEntryChip({required this.label, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
     final selectedForegroundColor =
         ThemeData.estimateBrightnessForColor(color) == Brightness.dark
         ? Colors.white
         : Colors.black87;
-    final contentColor = selected
-        ? selectedForegroundColor
-        : colorScheme.onSurface;
 
     return ConstrainedBox(
-      constraints: const BoxConstraints(minWidth: 164),
+      constraints: const BoxConstraints(maxWidth: 124),
       child: Material(
-        key: ValueKey<String>('settings-theme-color-$optionId'),
-        color: selected ? color : colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(20),
+        key: const ValueKey('settings-theme-colors-current-chip'),
+        color: color,
+        borderRadius: BorderRadius.circular(999),
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Ink(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: selected
-                    ? color.withValues(alpha: 0.85)
-                    : colorScheme.outlineVariant.withValues(alpha: 0.4),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 14,
+                height: 14,
+                decoration: BoxDecoration(
+                  color: color,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: selectedForegroundColor.withValues(alpha: 0.28),
+                  ),
+                ),
               ),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 20,
-                    height: 20,
-                    decoration: BoxDecoration(
-                      color: color,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: selected
-                            ? selectedForegroundColor.withValues(alpha: 0.28)
-                            : colorScheme.outlineVariant.withValues(alpha: 0.5),
-                      ),
-                    ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    color: selectedForegroundColor,
+                    fontWeight: FontWeight.w700,
                   ),
-                  const SizedBox(width: 10),
-                  Flexible(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          name,
-                          key: ValueKey<String>(
-                            'settings-theme-color-$optionId-label',
-                          ),
-                          style: Theme.of(context).textTheme.labelLarge
-                              ?.copyWith(
-                                color: contentColor,
-                                fontWeight: FontWeight.w800,
-                              ),
-                        ),
-                        if (secondaryLabel != null) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            secondaryLabel!,
-                            key: ValueKey<String>(
-                              'settings-theme-color-$optionId-secondary',
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(
-                                  color: selected
-                                      ? contentColor.withValues(alpha: 0.8)
-                                      : colorScheme.onSurfaceVariant,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: selected
-                          ? selectedForegroundColor.withValues(alpha: 0.16)
-                          : colorScheme.primaryContainer,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      actionLabel,
-                      key: ValueKey<String>(
-                        'settings-theme-color-$optionId-action',
-                      ),
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: selected
-                            ? selectedForegroundColor
-                            : colorScheme.onPrimaryContainer,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
+              const SizedBox(width: 4),
+              Icon(
+                Icons.check_rounded,
+                size: 14,
+                color: selectedForegroundColor,
+                weight: 700,
+              ),
+            ],
           ),
         ),
       ),
