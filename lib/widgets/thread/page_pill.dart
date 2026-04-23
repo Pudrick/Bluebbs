@@ -17,9 +17,89 @@ class PagePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const double height = 42;
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+
+    return _PagePillSurface(
+      onTap: onPageTap,
+      child: SizedBox(
+        height: _PagePillSurface.height,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.grid_view_rounded,
+                size: 16,
+                color: colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '$currentPage / $totalPages',
+                style: textTheme.labelLarge?.copyWith(
+                  color: colorScheme.onSurface,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class PagePillActionButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onTap;
+
+  const PagePillActionButton({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Tooltip(
+      message: tooltip,
+      child: _PagePillSurface(
+        onTap: onTap,
+        child: SizedBox(
+          width: _PagePillSurface.height,
+          height: _PagePillSurface.height,
+          child: Center(
+            child: Icon(
+              icon,
+              size: 18,
+              color: onTap == null
+                  ? colorScheme.onSurfaceVariant.withValues(alpha: 0.45)
+                  : colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PagePillSurface extends StatelessWidget {
+  static const double height = 42;
+
+  final Widget child;
+  final VoidCallback? onTap;
+
+  const _PagePillSurface({required this.child, this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
 
     return Material(
       color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.96),
@@ -32,35 +112,13 @@ class PagePill extends StatelessWidget {
       shadowColor: Colors.black26,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () {
-          HapticFeedback.lightImpact();
-          onPageTap();
-        },
-        child: SizedBox(
-          height: height,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.grid_view_rounded,
-                  size: 16,
-                  color: colorScheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  '$currentPage / $totalPages',
-                  style: textTheme.labelLarge?.copyWith(
-                    color: colorScheme.onSurface,
-                    fontWeight: FontWeight.w700,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+        onTap: onTap == null
+            ? null
+            : () {
+                HapticFeedback.lightImpact();
+                onTap!();
+              },
+        child: child,
       ),
     );
   }

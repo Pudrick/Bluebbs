@@ -368,7 +368,6 @@ class _ThreadListPageScaffoldState extends State<_ThreadListPageScaffold> {
             ),
             floatingActionButtonLocation:
                 FloatingActionButtonLocation.endContained,
-            //TODO: add a drawer
           ),
         ),
       ),

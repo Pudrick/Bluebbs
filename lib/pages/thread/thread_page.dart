@@ -2794,19 +2794,35 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
                         alignment: Alignment.bottomCenter,
                         child: Padding(
                           padding: const EdgeInsets.only(bottom: 10),
-                          child: PagePill(
-                            currentPage: viewModel.currentPage,
-                            totalPages: viewModel.totalPages,
-                            onPageTap: () {
-                              showPageMenu(
-                                context: context,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              PagePill(
                                 currentPage: viewModel.currentPage,
                                 totalPages: viewModel.totalPages,
-                                onPageSelected: (int selectedPage) {
-                                  _jumpToPage(selectedPage);
+                                onPageTap: () {
+                                  showPageMenu(
+                                    context: context,
+                                    currentPage: viewModel.currentPage,
+                                    totalPages: viewModel.totalPages,
+                                    onPageSelected: (int selectedPage) {
+                                      _jumpToPage(selectedPage);
+                                    },
+                                  );
                                 },
-                              );
-                            },
+                              ),
+                              const SizedBox(width: 8),
+                              PagePillActionButton(
+                                key: const ValueKey('thread-page-refresh-pill'),
+                                icon: Icons.refresh_rounded,
+                                tooltip: '刷新当前页',
+                                onTap: viewModel.isLoading
+                                    ? null
+                                    : () {
+                                        unawaited(viewModel.refresh());
+                                      },
+                              ),
+                            ],
                           ),
                         ),
                       ),
