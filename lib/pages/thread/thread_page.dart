@@ -242,6 +242,7 @@ class _ThreadPageContent extends StatefulWidget {
 
 class _ThreadPageContentState extends State<_ThreadPageContent> {
   final ScrollController _scrollController = ScrollController();
+  final ValueNotifier<int> _replyLightUiVersion = ValueNotifier<int>(0);
   final GlobalKey _repliesStartAnchorKey = GlobalKey();
   final Map<String, bool> _lightStateOverrides = <String, bool>{};
   final Set<String> _lightingReplyPids = <String>{};
@@ -1531,6 +1532,10 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
     return _lightCountOverrides[reply.pid] ?? reply.lightCount;
   }
 
+  void _notifyReplyLightUiChanged() {
+    _replyLightUiVersion.value += 1;
+  }
+
   String _effectiveGiftTotalDisplayText(SingleReplyFloor reply) {
     final total = _giftTotalOverrides[reply.pid];
     if (total == null) {
@@ -1745,6 +1750,7 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
     setState(() {
       _lightingReplyPids.add(reply.pid);
     });
+    _notifyReplyLightUiChanged();
 
     final result = await replyLightActionService.lightReply(
       tid: tid,
@@ -1788,6 +1794,7 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
         _lightCountOverrides.putIfAbsent(reply.pid, () => reply.lightCount);
       }
     });
+    _notifyReplyLightUiChanged();
 
     if (snackBarMessage != null) {
       _showTransientSnackBar(snackBarMessage);
@@ -1819,6 +1826,7 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
     setState(() {
       _lightingReplyPids.add(reply.pid);
     });
+    _notifyReplyLightUiChanged();
 
     final result = await replyLightActionService.cancelLight(
       tid: tid,
@@ -1863,6 +1871,7 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
         _lightCountOverrides.putIfAbsent(reply.pid, () => reply.lightCount);
       }
     });
+    _notifyReplyLightUiChanged();
 
     if (snackBarMessage != null) {
       _showTransientSnackBar(snackBarMessage);
@@ -1894,6 +1903,7 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
     setState(() {
       _lightingReplyPids.add(reply.pid);
     });
+    _notifyReplyLightUiChanged();
 
     final result = await replyLightActionService.unlightReply(
       tid: tid,
@@ -1937,6 +1947,7 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
         _lightCountOverrides.putIfAbsent(reply.pid, () => reply.lightCount);
       }
     });
+    _notifyReplyLightUiChanged();
 
     if (snackBarMessage != null) {
       _showTransientSnackBar(snackBarMessage);
@@ -2007,9 +2018,98 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
     return '$normalizedActorKey|$tid|${sortedPids.join(',')}';
   }
 
+  Future<void> _showReplyChainSheet({
+    required BuildContext context,
+    required SingleReplyFloor rootReply,
+    required int? rootFloorNumber,
+    required ThreadDetailViewModel viewModel,
+    required bool isLoggedIn,
+    required int topicId,
+    required ThreadReportService threadReportService,
+    required ReplyLightActionService replyLightActionService,
+    required ReplyLightRecordService replyLightRecordService,
+    required String? currentActorKey,
+    required String? currentUserPuid,
+  }) {
+    final resolvedActorKey = _resolvedActorKey(
+      currentActorKey: currentActorKey,
+      currentUserPuid: currentUserPuid,
+    );
+
+    return showThreadReplySheet(
+      context: context,
+      tid: viewModel.tid,
+      rootReply: rootReply,
+      rootFloorNumber: rootFloorNumber,
+      threadPage: viewModel.currentPage,
+      onlyEuid: viewModel.filterEuid,
+      onlyPuid: viewModel.filterPuid,
+      lightStateChanges: _replyLightUiVersion,
+      loadPersistedLightedPids: (replyPids) {
+        return replyLightRecordService.findThreadLightedPids(
+          actorKey: resolvedActorKey,
+          tid: viewModel.tid,
+          pids: replyPids,
+        );
+      },
+      isLightedByViewerBuilder: (reply, persistedLightedPids) {
+        return _isReplyLighted(
+          pid: reply.pid,
+          persistedLightedPids: persistedLightedPids,
+        );
+      },
+      isLightingLightActionBuilder: (reply) {
+        return _lightingReplyPids.contains(reply.pid);
+      },
+      lightCountBuilder: _effectiveLightCount,
+      onLightTapBuilder: (reply, persistedLightedPids) {
+        return _buildReplyLightTapCallback(
+          reply: reply,
+          persistedLightedPids: persistedLightedPids,
+          viewModel: viewModel,
+          replyLightActionService: replyLightActionService,
+          replyLightRecordService: replyLightRecordService,
+          currentActorKey: currentActorKey,
+          currentUserPuid: currentUserPuid,
+        );
+      },
+      onUnlightTapBuilder: (reply) {
+        return _buildReplyUnlightTapCallback(
+          reply: reply,
+          viewModel: viewModel,
+          replyLightActionService: replyLightActionService,
+          replyLightRecordService: replyLightRecordService,
+          currentActorKey: currentActorKey,
+          currentUserPuid: currentUserPuid,
+        );
+      },
+      onReportTap: (targetReply) {
+        return _handleReplyReportTap(
+          isLoggedIn: isLoggedIn,
+          tid: viewModel.tid,
+          topicId: topicId.toString(),
+          pid: targetReply.pid,
+          threadReportService: threadReportService,
+        );
+      },
+      onReplyTap: (targetReply) {
+        return _openReplyComposer(
+          quotePid: targetReply.pid,
+          contextLabel:
+              targetReply.serverFloorNumber != null &&
+                  targetReply.serverFloorNumber! > 0
+              ? '回复给 ${targetReply.serverFloorNumber} 楼 · ${targetReply.meta.author.name}'
+              : '回复给 ${targetReply.meta.author.name}',
+          contextPreview: _replyContextPreviewFromHtml(targetReply.contentHtml),
+        );
+      },
+    );
+  }
+
   @override
   void dispose() {
     _scrollController.removeListener(_handleScrollPositionChanged);
+    _replyLightUiVersion.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -2439,44 +2539,22 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
                                             return null;
                                           }
                                           return () {
-                                            showThreadReplySheet(
+                                            _showReplyChainSheet(
                                               context: context,
-                                              tid: viewModel.tid,
                                               rootReply: reply,
                                               rootFloorNumber:
                                                   reply.serverFloorNumber,
-                                              threadPage: viewModel.currentPage,
-                                              onlyEuid: viewModel.filterEuid,
-                                              onlyPuid: viewModel.filterPuid,
-                                              onReportTap: (targetReply) {
-                                                return _handleReplyReportTap(
-                                                  isLoggedIn:
-                                                      isCurrentUserLoggedIn,
-                                                  tid: viewModel.tid,
-                                                  topicId: data.topicId
-                                                      .toString(),
-                                                  pid: targetReply.pid,
-                                                  threadReportService:
-                                                      threadReportService,
-                                                );
-                                              },
-                                              onReplyTap: (targetReply) {
-                                                return _openReplyComposer(
-                                                  quotePid: targetReply.pid,
-                                                  contextLabel:
-                                                      targetReply.serverFloorNumber !=
-                                                              null &&
-                                                          targetReply
-                                                                  .serverFloorNumber! >
-                                                              0
-                                                      ? '回复给 ${targetReply.serverFloorNumber} 楼 · ${targetReply.meta.author.name}'
-                                                      : '回复给 ${targetReply.meta.author.name}',
-                                                  contextPreview:
-                                                      _replyContextPreviewFromHtml(
-                                                        targetReply.contentHtml,
-                                                      ),
-                                                );
-                                              },
+                                              viewModel: viewModel,
+                                              isLoggedIn: isCurrentUserLoggedIn,
+                                              topicId: data.topicId,
+                                              threadReportService:
+                                                  threadReportService,
+                                              replyLightActionService:
+                                                  replyLightActionService,
+                                              replyLightRecordService:
+                                                  replyLightRecordService,
+                                              currentActorKey: currentActorKey,
+                                              currentUserPuid: currentUserPuid,
                                             );
                                           };
                                         },
@@ -2639,49 +2717,25 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
                                             },
                                             onReplyChainTap: reply.replyNum > 0
                                                 ? () {
-                                                    showThreadReplySheet(
+                                                    _showReplyChainSheet(
                                                       context: context,
-                                                      tid: viewModel.tid,
                                                       rootReply: reply,
                                                       rootFloorNumber:
                                                           displayFloorNumber,
-                                                      threadPage:
-                                                          viewModel.currentPage,
-                                                      onlyEuid:
-                                                          viewModel.filterEuid,
-                                                      onlyPuid:
-                                                          viewModel.filterPuid,
-                                                      onReportTap: (targetReply) {
-                                                        return _handleReplyReportTap(
-                                                          isLoggedIn:
-                                                              isCurrentUserLoggedIn,
-                                                          tid: viewModel.tid,
-                                                          topicId: data.topicId
-                                                              .toString(),
-                                                          pid: targetReply.pid,
-                                                          threadReportService:
-                                                              threadReportService,
-                                                        );
-                                                      },
-                                                      onReplyTap: (targetReply) {
-                                                        return _openReplyComposer(
-                                                          quotePid:
-                                                              targetReply.pid,
-                                                          contextLabel:
-                                                              targetReply.serverFloorNumber !=
-                                                                      null &&
-                                                                  targetReply
-                                                                          .serverFloorNumber! >
-                                                                      0
-                                                              ? '回复给 ${targetReply.serverFloorNumber} 楼 · ${targetReply.meta.author.name}'
-                                                              : '回复给 ${targetReply.meta.author.name}',
-                                                          contextPreview:
-                                                              _replyContextPreviewFromHtml(
-                                                                targetReply
-                                                                    .contentHtml,
-                                                              ),
-                                                        );
-                                                      },
+                                                      viewModel: viewModel,
+                                                      isLoggedIn:
+                                                          isCurrentUserLoggedIn,
+                                                      topicId: data.topicId,
+                                                      threadReportService:
+                                                          threadReportService,
+                                                      replyLightActionService:
+                                                          replyLightActionService,
+                                                      replyLightRecordService:
+                                                          replyLightRecordService,
+                                                      currentActorKey:
+                                                          currentActorKey,
+                                                      currentUserPuid:
+                                                          currentUserPuid,
                                                     );
                                                   }
                                                 : null,

@@ -9,6 +9,7 @@ import 'package:bluefish/utils/result.dart';
 import 'package:bluefish/widgets/thread/reply_gift_sheet.dart';
 import 'package:bluefish/widgets/thread/reply_received_gift_sheet.dart';
 import 'package:bluefish/widgets/thread/reply_floor_widget.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:html/parser.dart' as html_parser;
 import 'package:provider/provider.dart';
@@ -22,6 +23,19 @@ Future<void> showThreadReplySheet({
   String? onlyEuid,
   String? onlyPuid,
   ThreadReplyService? service,
+  ValueListenable<int>? lightStateChanges,
+  Future<Set<String>> Function(Iterable<String> replyPids)?
+  loadPersistedLightedPids,
+  bool Function(SingleReplyFloor reply, Set<String> persistedLightedPids)?
+  isLightedByViewerBuilder,
+  bool Function(SingleReplyFloor reply)? isLightingLightActionBuilder,
+  int Function(SingleReplyFloor reply)? lightCountBuilder,
+  VoidCallback? Function(
+    SingleReplyFloor reply,
+    Set<String> persistedLightedPids,
+  )?
+  onLightTapBuilder,
+  VoidCallback? Function(SingleReplyFloor reply)? onUnlightTapBuilder,
   Future<void> Function(SingleReplyFloor reply)? onReplyTap,
   Future<void> Function(SingleReplyFloor reply)? onReportTap,
 }) {
@@ -41,6 +55,13 @@ Future<void> showThreadReplySheet({
         onlyEuid: onlyEuid,
         onlyPuid: onlyPuid,
         service: service,
+        lightStateChanges: lightStateChanges,
+        loadPersistedLightedPids: loadPersistedLightedPids,
+        isLightedByViewerBuilder: isLightedByViewerBuilder,
+        isLightingLightActionBuilder: isLightingLightActionBuilder,
+        lightCountBuilder: lightCountBuilder,
+        onLightTapBuilder: onLightTapBuilder,
+        onUnlightTapBuilder: onUnlightTapBuilder,
         onReplyTap: onReplyTap,
         onReportTap: onReportTap,
       );
@@ -56,6 +77,19 @@ class ThreadReplySheet extends StatefulWidget {
   final String? onlyEuid;
   final String? onlyPuid;
   final ThreadReplyService? service;
+  final ValueListenable<int>? lightStateChanges;
+  final Future<Set<String>> Function(Iterable<String> replyPids)?
+  loadPersistedLightedPids;
+  final bool Function(SingleReplyFloor reply, Set<String> persistedLightedPids)?
+  isLightedByViewerBuilder;
+  final bool Function(SingleReplyFloor reply)? isLightingLightActionBuilder;
+  final int Function(SingleReplyFloor reply)? lightCountBuilder;
+  final VoidCallback? Function(
+    SingleReplyFloor reply,
+    Set<String> persistedLightedPids,
+  )?
+  onLightTapBuilder;
+  final VoidCallback? Function(SingleReplyFloor reply)? onUnlightTapBuilder;
   final Future<void> Function(SingleReplyFloor reply)? onReplyTap;
   final Future<void> Function(SingleReplyFloor reply)? onReportTap;
 
@@ -68,6 +102,13 @@ class ThreadReplySheet extends StatefulWidget {
     this.onlyEuid,
     this.onlyPuid,
     this.service,
+    this.lightStateChanges,
+    this.loadPersistedLightedPids,
+    this.isLightedByViewerBuilder,
+    this.isLightingLightActionBuilder,
+    this.lightCountBuilder,
+    this.onLightTapBuilder,
+    this.onUnlightTapBuilder,
     this.onReplyTap,
     this.onReportTap,
   });
@@ -144,6 +185,7 @@ class _ThreadReplySheetState extends State<ThreadReplySheet> {
         node.nextPage = page.nextPage;
         node.loadMoreErrorMessage = null;
       });
+      unawaited(_ensurePersistedLightedPidsLoaded(node));
     } catch (error) {
       if (!mounted) {
         return;
@@ -183,6 +225,7 @@ class _ThreadReplySheetState extends State<ThreadReplySheet> {
         node.replies.addAll(page.replies);
         node.nextPage = page.nextPage;
       });
+      unawaited(_ensurePersistedLightedPidsLoaded(node));
     } catch (error) {
       if (!mounted) {
         return;
@@ -212,6 +255,66 @@ class _ThreadReplySheetState extends State<ThreadReplySheet> {
 
     _resetBodyScrollPosition();
     unawaited(_ensureLoaded(nextNode));
+  }
+
+  Future<void> _ensurePersistedLightedPidsLoaded(
+    _ReplyChainNodeState node,
+  ) async {
+    final loader = widget.loadPersistedLightedPids;
+    if (loader == null) {
+      return;
+    }
+
+    final replyPids = node.replies
+        .map((reply) => reply.pid.trim())
+        .where((pid) => pid.isNotEmpty)
+        .toSet();
+    final requestKey = _persistedLightedRequestKeyFor(replyPids);
+    if (node.persistedLightedRequestKey == requestKey) {
+      return;
+    }
+
+    if (mounted) {
+      setState(() {
+        node.persistedLightedRequestKey = requestKey;
+        if (replyPids.isEmpty) {
+          node.persistedLightedPids = const <String>{};
+        }
+      });
+    } else {
+      node.persistedLightedRequestKey = requestKey;
+      if (replyPids.isEmpty) {
+        node.persistedLightedPids = const <String>{};
+      }
+    }
+
+    if (replyPids.isEmpty) {
+      return;
+    }
+
+    try {
+      final persistedLightedPids = await loader(replyPids);
+      if (!mounted || node.persistedLightedRequestKey != requestKey) {
+        return;
+      }
+
+      setState(() {
+        node.persistedLightedPids = persistedLightedPids;
+      });
+    } catch (_) {
+      if (!mounted || node.persistedLightedRequestKey != requestKey) {
+        return;
+      }
+
+      setState(() {
+        node.persistedLightedPids = const <String>{};
+      });
+    }
+  }
+
+  String _persistedLightedRequestKeyFor(Set<String> replyPids) {
+    final sortedReplyPids = replyPids.toList()..sort();
+    return sortedReplyPids.join(',');
   }
 
   void _handleBack() {
@@ -756,44 +859,80 @@ class _ThreadReplySheetState extends State<ThreadReplySheet> {
             }
 
             final reply = node.replies[index];
+            final lightStateChanges = widget.lightStateChanges;
+            final replyCard = lightStateChanges == null
+                ? _buildReplyListItem(
+                    node,
+                    reply: reply,
+                    viewerPuid: viewerPuid,
+                    threadGiftService: threadGiftService,
+                  )
+                : ValueListenableBuilder<int>(
+                    valueListenable: lightStateChanges,
+                    builder: (context, _, __) {
+                      return _buildReplyListItem(
+                        node,
+                        reply: reply,
+                        viewerPuid: viewerPuid,
+                        threadGiftService: threadGiftService,
+                      );
+                    },
+                  );
             return Padding(
               padding: EdgeInsets.only(
                 bottom: index == node.replies.length - 1 ? 0 : 10,
               ),
-              child: ReplyFloor(
-                replyFloor: reply,
-                isQuote: false,
-                viewerPuid: viewerPuid,
-                floorNumber: reply.serverFloorNumber,
-                imageHeroScope:
-                    'thread-reply-sheet:${node.reply.pid}:reply:${reply.pid}',
-                onGiftTap: () {
-                  unawaited(
-                    _handleGiftTap(
-                      reply: reply,
-                      currentUserPuid: viewerPuid,
-                      threadGiftService: threadGiftService,
-                    ),
-                  );
-                },
-                onReplyTap: () {
-                  unawaited(_handleReplyTap(reply));
-                },
-                onReplyChainTap: reply.replyNum > 0
-                    ? () => _openReplyChain(reply)
-                    : null,
-                showOverflowAction: widget.onReportTap != null,
-                onReportTap: widget.onReportTap == null
-                    ? null
-                    : () {
-                        unawaited(widget.onReportTap!(reply));
-                      },
-              ),
+              child: replyCard,
             );
           }, childCount: node.replies.length + 1),
         ),
       ),
     ];
+  }
+
+  Widget _buildReplyListItem(
+    _ReplyChainNodeState node, {
+    required SingleReplyFloor reply,
+    required String? viewerPuid,
+    required ThreadGiftService threadGiftService,
+  }) {
+    final persistedLightedPids = node.persistedLightedPids;
+    final onUnlightTap = widget.onUnlightTapBuilder?.call(reply);
+
+    return ReplyFloor(
+      replyFloor: reply,
+      isLightedByViewer:
+          widget.isLightedByViewerBuilder?.call(reply, persistedLightedPids) ??
+          false,
+      isLightingLightAction:
+          widget.isLightingLightActionBuilder?.call(reply) ?? false,
+      isQuote: false,
+      viewerPuid: viewerPuid,
+      floorNumber: reply.serverFloorNumber,
+      lightCountOverride: widget.lightCountBuilder?.call(reply),
+      imageHeroScope: 'thread-reply-sheet:${node.reply.pid}:reply:${reply.pid}',
+      onLightTap: widget.onLightTapBuilder?.call(reply, persistedLightedPids),
+      onUnlightTap: onUnlightTap,
+      onGiftTap: () {
+        unawaited(
+          _handleGiftTap(
+            reply: reply,
+            currentUserPuid: viewerPuid,
+            threadGiftService: threadGiftService,
+          ),
+        );
+      },
+      onReplyTap: () {
+        unawaited(_handleReplyTap(reply));
+      },
+      onReplyChainTap: reply.replyNum > 0 ? () => _openReplyChain(reply) : null,
+      showOverflowAction: widget.onReportTap != null || onUnlightTap != null,
+      onReportTap: widget.onReportTap == null
+          ? null
+          : () {
+              unawaited(widget.onReportTap!(reply));
+            },
+    );
   }
 }
 
@@ -806,6 +945,8 @@ class _ReplyChainNodeState {
   bool isLoadingMore = false;
   String? initialErrorMessage;
   String? loadMoreErrorMessage;
+  Set<String> persistedLightedPids = const <String>{};
+  String? persistedLightedRequestKey;
   int nextPage = 0;
 
   _ReplyChainNodeState({required this.reply, required this.floorNumber});
