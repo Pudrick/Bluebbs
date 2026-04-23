@@ -35,16 +35,14 @@ class MePage extends StatelessWidget {
             ? '${_compactBadgeCount(followUnreadCount)} 新'
             : null;
 
-        final VoidCallback? onHeaderTap = switch (isLoggedIn) {
+        final VoidCallback? onProfileTap = switch (isLoggedIn) {
           false => () => context.pushLogin(),
-          true when currentUserEuid != null =>
-            () => context.maybeGoRouter?.push<void>(
-              AppRoutes.userHomeLocation(euid: currentUserEuid),
-            ),
-          true when currentUserPuid != null =>
-            () => context.maybeGoRouter?.push<void>(
-              AppRoutes.userHomeLocation(puid: currentUserPuid),
-            ),
+          true when currentUserEuid != null => () => context.pushUserHome(
+            euid: currentUserEuid,
+          ),
+          true when currentUserPuid != null => () => context.pushUserHome(
+            puid: currentUserPuid,
+          ),
           _ => null,
         };
 
@@ -70,7 +68,7 @@ class MePage extends StatelessWidget {
                           avatarUrl: isLoggedIn ? profile?.avatarUrl : null,
                           hasActiveSession: isLoggedIn,
                           supportingText: supportingText,
-                          onTap: onHeaderTap,
+                          onTap: onProfileTap,
                         ),
                         const SizedBox(height: 24),
                         _NotchedSection(
@@ -80,15 +78,11 @@ class MePage extends StatelessWidget {
                             items: [
                               _MeFeatureItemData(
                                 key: 'profile',
-                                title: '编辑资料',
+                                title: '个人资料',
                                 icon: Icons.account_circle_outlined,
-                                statusLabel: isLoggedIn ? '待接入' : '先登录',
+                                statusLabel: isLoggedIn ? null : '先登录',
                                 tone: _MeFeatureTone.primary,
-                                onTap: isLoggedIn
-                                    ? null
-                                    : () {
-                                        context.pushLogin();
-                                      },
+                                onTap: onProfileTap,
                               ),
                               _MeFeatureItemData(
                                 key: 'settings',

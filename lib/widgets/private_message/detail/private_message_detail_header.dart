@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 class PrivateMessageConversationHeader extends StatelessWidget {
   final String title;
   final String? avatarUrl;
+  final VoidCallback? onAvatarTap;
   final int totalMessages;
   final int? interval;
   final bool isSystem;
@@ -14,6 +15,7 @@ class PrivateMessageConversationHeader extends StatelessWidget {
     super.key,
     required this.title,
     required this.avatarUrl,
+    this.onAvatarTap,
     required this.totalMessages,
     required this.interval,
     required this.isSystem,
@@ -75,8 +77,10 @@ class PrivateMessageConversationHeader extends StatelessWidget {
                 _PrivateMessageHeaderBackButton(onPressed: onBackPressed),
                 const SizedBox(width: 8),
                 PrivateMessageConversationAvatar(
+                  key: const ValueKey('private-message-header-avatar'),
                   avatarUrl: avatarUrl,
                   size: 44,
+                  onTap: onAvatarTap,
                   fallbackIcon: isSystem
                       ? Icons.shield_outlined
                       : Icons.chat_bubble_outline,
@@ -190,19 +194,20 @@ class PrivateMessageConversationAvatar extends StatelessWidget {
   final String? avatarUrl;
   final double size;
   final IconData fallbackIcon;
+  final VoidCallback? onTap;
 
   const PrivateMessageConversationAvatar({
     super.key,
     required this.avatarUrl,
     this.size = 36,
     this.fallbackIcon = Icons.person_outline,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-
-    return ClipRRect(
+    final avatar = ClipRRect(
       borderRadius: BorderRadius.circular(size * 0.3),
       child: Container(
         width: size,
@@ -227,6 +232,12 @@ class PrivateMessageConversationAvatar extends StatelessWidget {
               ),
       ),
     );
+
+    if (onTap == null) {
+      return avatar;
+    }
+
+    return GestureDetector(onTap: onTap, child: avatar);
   }
 }
 

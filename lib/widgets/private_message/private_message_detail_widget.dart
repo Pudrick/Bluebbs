@@ -1,7 +1,11 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:bluefish/models/private_message/private_message_detail.dart';
 import 'package:bluefish/router/app_routes.dart';
+import 'package:bluefish/services/composer/composer_image_upload_service.dart';
+import 'package:bluefish/services/private_message/private_message_send_service.dart';
+import 'package:bluefish/utils/floating_snack_bar.dart';
 import 'package:bluefish/viewModels/private_message_detail_view_model.dart';
 import 'package:bluefish/widgets/private_message/detail/private_message_detail_bubble.dart';
 import 'package:bluefish/widgets/private_message/detail/private_message_detail_header.dart';
@@ -29,8 +33,11 @@ class PrivateMessageDetailWidget extends StatefulWidget {
 class _PrivateMessageDetailWidgetState
     extends State<PrivateMessageDetailWidget> {
   static const double _loadMoreTriggerDistance = 80;
+  static const double _composerSnackBarMaxWidth = 360;
 
   final ScrollController _scrollController = ScrollController();
+  final TextEditingController _composerController = TextEditingController();
+  final FocusNode _composerFocusNode = FocusNode();
 
   bool _didInitialScrollToLatest = false;
   bool _pendingInitialScroll = false;
@@ -47,6 +54,8 @@ class _PrivateMessageDetailWidgetState
     _scrollController
       ..removeListener(_onScroll)
       ..dispose();
+    _composerController.dispose();
+    _composerFocusNode.dispose();
     super.dispose();
   }
 
@@ -128,6 +137,91 @@ class _PrivateMessageDetailWidgetState
     });
   }
 
+  void _scheduleScrollToLatest({bool animated = true}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) {
+        return;
+      }
+
+      final targetOffset = _scrollController.position.maxScrollExtent;
+      if (animated) {
+        unawaited(
+          _scrollController.animateTo(
+            targetOffset,
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+          ),
+        );
+        return;
+      }
+
+      _scrollController.jumpTo(targetOffset);
+    });
+  }
+
+  void _showComposerSnackBar(String message) {
+    showFloatingSnackBar(context, message, maxWidth: _composerSnackBarMaxWidth);
+  }
+
+  Future<void> _handleSendText(PrivateMessageDetailViewModel viewModel) async {
+    final content = _composerController.text.trim();
+    if (content.isEmpty || viewModel.isSending) {
+      return;
+    }
+
+    try {
+      final sent = await viewModel.sendText(content);
+      if (!mounted || !sent) {
+        return;
+      }
+
+      _composerController.clear();
+      setState(() {});
+      _scheduleScrollToLatest();
+      _composerFocusNode.requestFocus();
+    } on PrivateMessageSendException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _showComposerSnackBar(error.message);
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      _showComposerSnackBar('私信发送失败，请稍后重试。');
+    }
+  }
+
+  Future<void> _handleSendImage(PrivateMessageDetailViewModel viewModel) async {
+    if (viewModel.isSending) {
+      return;
+    }
+
+    try {
+      final sent = await viewModel.pickImageAndSend();
+      if (!mounted || !sent) {
+        return;
+      }
+
+      _scheduleScrollToLatest();
+    } on ComposerImageUploadException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _showComposerSnackBar(error.message);
+    } on PrivateMessageSendException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _showComposerSnackBar(error.message);
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      _showComposerSnackBar('图片发送失败，请稍后重试。');
+    }
+  }
+
   List<SinglePrivateMessage> _orderedMessages(
     List<SinglePrivateMessage> messages,
   ) {
@@ -205,88 +299,285 @@ class _PrivateMessageDetailWidgetState
     final counterpart = _resolveCounterpart(viewModel, orderedMessages);
     final conversationEntries = _buildEntries(orderedMessages);
     final isInitialLoading = viewModel.isLoading && orderedMessages.isEmpty;
+    final canSend = viewModel.canSend;
+    final showComposerBanner = viewModel.hasLoaded && !canSend;
 
     if (orderedMessages.isNotEmpty) {
       _scheduleInitialScrollToLatest();
     }
 
-    return RefreshIndicator(
-      onRefresh: viewModel.refresh,
-      child: CustomScrollView(
-        controller: _scrollController,
-        physics: const AlwaysScrollableScrollPhysics(),
-        slivers: [
-          SliverPersistentHeader(
-            pinned: true,
-            delegate: PrivateMessageHeaderDelegate(
-              height: _conversationHeaderHeight(context, viewModel),
-              child: PrivateMessageConversationHeader(
-                title:
-                    counterpart?.nickName ??
-                    widget.initialTitle ??
-                    (viewModel.isSystem ? '系统消息' : '私信详情'),
-                avatarUrl: counterpart?.avatarUrlStr ?? widget.initialAvatarUrl,
-                totalMessages:
-                    viewModel.pageInfo?.totalMessagesNum ??
-                    orderedMessages.length,
-                interval: viewModel.interval,
-                isSystem: viewModel.isSystem,
-                unread: viewModel.unread,
-                isBanned: viewModel.isBanned,
-                onBackPressed: () => context.popOrGoMessages(),
+    return Column(
+      children: [
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: viewModel.refresh,
+            child: CustomScrollView(
+              controller: _scrollController,
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                SliverPersistentHeader(
+                  pinned: true,
+                  delegate: PrivateMessageHeaderDelegate(
+                    height: _conversationHeaderHeight(context, viewModel),
+                    child: PrivateMessageConversationHeader(
+                      title:
+                          counterpart?.nickName ??
+                          widget.initialTitle ??
+                          (viewModel.isSystem ? '系统消息' : '私信详情'),
+                      avatarUrl:
+                          counterpart?.avatarUrlStr ?? widget.initialAvatarUrl,
+                      onAvatarTap: viewModel.isSystem
+                          ? null
+                          : () => context.pushUserHome(puid: viewModel.puid),
+                      totalMessages:
+                          viewModel.pageInfo?.totalMessagesNum ??
+                          orderedMessages.length,
+                      interval: viewModel.interval,
+                      isSystem: viewModel.isSystem,
+                      unread: viewModel.unread,
+                      isBanned: viewModel.isBanned,
+                      onBackPressed: () => context.popOrGoMessages(),
+                    ),
+                  ),
+                ),
+                if (isInitialLoading)
+                  const SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else ...[
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                      child: PrivateMessageHistoryStatusCard(
+                        loadedCount: orderedMessages.length,
+                        totalCount:
+                            viewModel.pageInfo?.totalMessagesNum ??
+                            orderedMessages.length,
+                        hasNextPage: viewModel.hasNextPage,
+                        isLoadingOlder: _isLoadingOlder,
+                      ),
+                    ),
+                  ),
+                  if (orderedMessages.isEmpty)
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: PrivateMessageEmptyConversationState(
+                        isSystem: viewModel.isSystem,
+                      ),
+                    )
+                  else
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+                      sliver: SliverList(
+                        delegate: SliverChildBuilderDelegate((context, index) {
+                          final entry = conversationEntries[index];
+                          return switch (entry) {
+                            _DateDividerEntry() =>
+                              PrivateMessageConversationDateDivider(
+                                date: entry.date,
+                              ),
+                            _MessageEntry() => PrivateMessageBubble(
+                              message: entry.message,
+                              loginPuid: viewModel.loginPuid,
+                              onAvatarTap:
+                                  viewModel.isSystem ||
+                                      entry.message.puid == viewModel.loginPuid
+                                  ? null
+                                  : () => context.pushUserHome(
+                                      puid: entry.message.puid,
+                                    ),
+                            ),
+                          };
+                        }, childCount: conversationEntries.length),
+                      ),
+                    ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        if (showComposerBanner)
+          _PrivateMessageComposerUnavailableBanner(
+            bottomInset: widget.bottomInset,
+            message: viewModel.isSystem ? '系统消息暂不支持回复。' : '当前会话不可发信。',
+          )
+        else if (canSend)
+          _PrivateMessageComposerBar(
+            controller: _composerController,
+            focusNode: _composerFocusNode,
+            bottomInset: widget.bottomInset,
+            isSendingText: viewModel.isSendingText,
+            isSendingImage: viewModel.isSendingImage,
+            isBusy: viewModel.isSending,
+            onChanged: () => setState(() {}),
+            onSendText: () => _handleSendText(viewModel),
+            onSendImage: () => _handleSendImage(viewModel),
+          ),
+      ],
+    );
+  }
+}
+
+class _PrivateMessageComposerBar extends StatelessWidget {
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final double bottomInset;
+  final bool isSendingText;
+  final bool isSendingImage;
+  final bool isBusy;
+  final VoidCallback onChanged;
+  final Future<void> Function() onSendText;
+  final Future<void> Function() onSendImage;
+
+  const _PrivateMessageComposerBar({
+    required this.controller,
+    required this.focusNode,
+    required this.bottomInset,
+    required this.isSendingText,
+    required this.isSendingImage,
+    required this.isBusy,
+    required this.onChanged,
+    required this.onSendText,
+    required this.onSendImage,
+  });
+
+  bool get _hasTextDraft => controller.text.trim().isNotEmpty;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Material(
+      color: colorScheme.surface,
+      elevation: 8,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(12, 10, 12, math.max(bottomInset, 12)),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: colorScheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: colorScheme.outlineVariant.withValues(alpha: 0.45),
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  IconButton(
+                    onPressed: isBusy ? null : () => unawaited(onSendImage()),
+                    tooltip: '发送图片',
+                    visualDensity: VisualDensity.compact,
+                    icon: isSendingImage
+                        ? SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: colorScheme.primary,
+                            ),
+                          )
+                        : const Icon(Icons.image_outlined),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: controller,
+                      focusNode: focusNode,
+                      enabled: !isBusy,
+                      minLines: 1,
+                      maxLines: 4,
+                      textInputAction: TextInputAction.newline,
+                      onChanged: (_) => onChanged(),
+                      decoration: const InputDecoration(
+                        hintText: '输入私信内容',
+                        isDense: true,
+                        border: InputBorder.none,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: isBusy || !_hasTextDraft
+                        ? null
+                        : () => unawaited(onSendText()),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(72, 40),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                    ),
+                    child: isSendingText
+                        ? SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: colorScheme.onPrimary,
+                            ),
+                          )
+                        : const Text('发送'),
+                  ),
+                ],
               ),
             ),
           ),
-          if (isInitialLoading)
-            const SliverFillRemaining(
-              hasScrollBody: false,
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else ...[
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                child: PrivateMessageHistoryStatusCard(
-                  loadedCount: orderedMessages.length,
-                  totalCount:
-                      viewModel.pageInfo?.totalMessagesNum ??
-                      orderedMessages.length,
-                  hasNextPage: viewModel.hasNextPage,
-                  isLoadingOlder: _isLoadingOlder,
-                ),
-              ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PrivateMessageComposerUnavailableBanner extends StatelessWidget {
+  final String message;
+  final double bottomInset;
+
+  const _PrivateMessageComposerUnavailableBanner({
+    required this.message,
+    required this.bottomInset,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Material(
+      color: colorScheme.surface,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(16, 8, 16, math.max(bottomInset, 12)),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: colorScheme.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(16),
             ),
-            if (orderedMessages.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: PrivateMessageEmptyConversationState(
-                  isSystem: viewModel.isSystem,
+            child: Row(
+              children: [
+                Icon(
+                  Icons.info_outline_rounded,
+                  size: 18,
+                  color: colorScheme.onSurfaceVariant,
                 ),
-              )
-            else
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                  12,
-                  8,
-                  12,
-                  math.max(widget.bottomInset, 24),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    message,
+                    style: textTheme.bodyMedium?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
                 ),
-                sliver: SliverList(
-                  delegate: SliverChildBuilderDelegate((context, index) {
-                    final entry = conversationEntries[index];
-                    return switch (entry) {
-                      _DateDividerEntry() =>
-                        PrivateMessageConversationDateDivider(date: entry.date),
-                      _MessageEntry() => PrivateMessageBubble(
-                        message: entry.message,
-                        loginPuid: viewModel.loginPuid,
-                      ),
-                    };
-                  }, childCount: conversationEntries.length),
-                ),
-              ),
-          ],
-        ],
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

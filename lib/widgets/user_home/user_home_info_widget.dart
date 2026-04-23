@@ -154,6 +154,8 @@ class UserHomeInfoWidget extends StatelessWidget {
   }
 
   Widget _buildActionButtons(BuildContext context) {
+    final isSelf =
+        userHome.isSelf || userHome.followStatus == FollowStatus.self;
     final isFollowed = userHome.followStatus != FollowStatus.notFollowed;
     final textTheme = Theme.of(context).textTheme;
     final buttonLabelStyle = textTheme.labelLarge?.copyWith(
@@ -165,7 +167,23 @@ class UserHomeInfoWidget extends StatelessWidget {
         final stackButtons = constraints.maxWidth < 320;
         final followButton = SizedBox(
           height: 40,
-          child: isFollowed
+          child: isSelf
+              ? FilledButton(
+                  onPressed: null,
+                  style: FilledButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.person_add_outlined),
+                      const SizedBox(width: 4),
+                      Text('关注', style: buttonLabelStyle),
+                    ],
+                  ),
+                )
+              : isFollowed
               ? FilledButton.tonal(
                   onPressed: () {},
                   style: FilledButton.styleFrom(
@@ -200,7 +218,13 @@ class UserHomeInfoWidget extends StatelessWidget {
         final messageButton = SizedBox(
           height: 40,
           child: OutlinedButton(
-            onPressed: () {},
+            onPressed: () {
+              context.pushPrivateMessageDetail(
+                puid: userHome.puid,
+                title: userHome.nickname,
+                avatarUrl: userHome.avatarUrl.toString(),
+              );
+            },
             style: FilledButton.styleFrom(
               padding: EdgeInsets.zero,
               visualDensity: VisualDensity.compact,

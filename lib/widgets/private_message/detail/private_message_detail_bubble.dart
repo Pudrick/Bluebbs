@@ -12,11 +12,13 @@ import 'private_message_detail_utils.dart';
 class PrivateMessageBubble extends StatelessWidget {
   final SinglePrivateMessage message;
   final int? loginPuid;
+  final VoidCallback? onAvatarTap;
 
   const PrivateMessageBubble({
     super.key,
     required this.message,
     required this.loginPuid,
+    this.onAvatarTap,
   });
 
   bool get _isMine => loginPuid != null && message.puid == loginPuid;
@@ -55,7 +57,11 @@ class PrivateMessageBubble extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           if (!_isMine) ...[
-            PrivateMessageConversationAvatar(avatarUrl: message.avatarUrlStr),
+            PrivateMessageConversationAvatar(
+              key: ValueKey('private-message-bubble-avatar-${message.pmid}'),
+              avatarUrl: message.avatarUrlStr,
+              onTap: onAvatarTap,
+            ),
             const SizedBox(width: 8),
           ],
           Flexible(
@@ -127,7 +133,10 @@ class PrivateMessageBubble extends StatelessWidget {
           ),
           if (_isMine) ...[
             const SizedBox(width: 8),
-            PrivateMessageConversationAvatar(avatarUrl: message.avatarUrlStr),
+            PrivateMessageConversationAvatar(
+              key: ValueKey('private-message-bubble-avatar-${message.pmid}'),
+              avatarUrl: message.avatarUrlStr,
+            ),
           ],
         ],
       ),
