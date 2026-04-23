@@ -89,6 +89,15 @@ extension AppNavigationExtensions on BuildContext {
     return router.push<T>(AppRoutes.aboutLocation());
   }
 
+  Future<T?> pushThemeColors<T>() {
+    final router = maybeGoRouter;
+    if (router == null) {
+      return Future<T?>.value(null);
+    }
+
+    return router.push<T>(AppRoutes.themeColorsLocation());
+  }
+
   Future<T?> pushFavorites<T>() {
     final router = maybeGoRouter;
     if (router == null) {

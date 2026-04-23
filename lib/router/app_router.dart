@@ -6,6 +6,7 @@ import 'package:bluefish/pages/user/user_favorites_page.dart';
 import 'package:bluefish/pages/message/messages_page.dart';
 import 'package:bluefish/pages/composer/create_thread_page.dart';
 import 'package:bluefish/pages/settings/settings_page.dart';
+import 'package:bluefish/pages/settings/theme_colors_page.dart';
 import 'package:bluefish/pages/thread/thread_list_page.dart';
 import 'package:bluefish/router/app_route_contracts.dart';
 import 'package:bluefish/router/route_error_page.dart';
@@ -101,6 +102,11 @@ GoRouter buildAppRouter() {
                     name: AppRouteNames.settings,
                     builder: (context, state) => const SettingsPage(),
                     routes: [
+                      GoRoute(
+                        path: AppRoutes.themeColorsPathSegment,
+                        name: AppRouteNames.themeColors,
+                        builder: (context, state) => const ThemeColorsPage(),
+                      ),
                       GoRoute(
                         path: AppRoutes.aboutPathSegment,
                         name: AppRouteNames.about,

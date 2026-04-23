@@ -33,6 +33,7 @@ class AppRouteNames {
   static const String favorites = 'favorites';
   static const String followers = 'followers';
   static const String settings = 'settings';
+  static const String themeColors = 'themeColors';
   static const String about = 'about';
   static const String advancedSettings = 'advancedSettings';
   static const String threadDetail = 'threadDetail';
@@ -61,6 +62,8 @@ class AppRoutes {
   static const String followersPath = '$mePath/$followersPathSegment';
   static const String settingsPathSegment = 'settings';
   static const String settingsPath = '$mePath/$settingsPathSegment';
+  static const String themeColorsPathSegment = 'theme-colors';
+  static const String themeColorsPath = '$settingsPath/$themeColorsPathSegment';
   static const String aboutPathSegment = 'about';
   static const String aboutPath = '$settingsPath/$aboutPathSegment';
   static const String advancedSettingsPathSegment = 'advanced';
@@ -217,6 +220,10 @@ class AppRoutes {
 
   static String settingsLocation() {
     return settingsPath;
+  }
+
+  static String themeColorsLocation() {
+    return themeColorsPath;
   }
 
   static String aboutLocation() {
