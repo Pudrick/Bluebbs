@@ -573,7 +573,10 @@ class _TopBarSearchField extends StatelessWidget {
           maxLines: 1,
           textInputAction: TextInputAction.search,
           autocorrect: false,
-          enableSuggestions: false,
+
+          // if keep this config, password keyboard will be invoked instead of normal keyboard.
+          // enableSuggestions: false,
+          
           style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurface),
           decoration: InputDecoration(
             labelText: '搜索',

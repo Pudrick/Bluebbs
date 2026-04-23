@@ -19,6 +19,7 @@ class ThreadBottomBar extends StatelessWidget {
   final VoidCallback? onFavoriteTap;
   final String threadTid;
   final String threadTitle;
+  final VoidCallback? onCopyLinkTap;
   final bool isOnlyOpMode;
   final VoidCallback? onOnlyOpTap;
   final VoidCallback? onRecommendTap;
@@ -39,6 +40,7 @@ class ThreadBottomBar extends StatelessWidget {
     this.onFavoriteTap,
     required this.threadTid,
     required this.threadTitle,
+    this.onCopyLinkTap,
     this.isOnlyOpMode = false,
     this.onOnlyOpTap,
     this.onRecommendTap,
@@ -207,11 +209,12 @@ class ThreadBottomBar extends StatelessWidget {
         },
       ),
       _ThreadBottomBarActionSpec(
-        id: 'share',
-        icon: Icons.share_outlined,
-        label: '分享',
+        id: 'copy-link',
+        icon: Icons.content_copy_outlined,
+        label: '复制链接',
         selected: false,
-        onTap: () {},
+        enabled: onCopyLinkTap != null,
+        onTap: onCopyLinkTap,
       ),
       _ThreadBottomBarActionSpec(
         id: 'favorite',

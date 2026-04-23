@@ -1185,14 +1185,8 @@ class _ReplyOverflowActionsSheet extends StatelessWidget {
                           _OverflowActionTile(
                             icon: Icons.flag_outlined,
                             label: '举报',
-                            onTap: onReportTap!,
-                          ),
-                        if (isMine)
-                          _OverflowActionTile(
-                            icon: Icons.delete_outline_rounded,
-                            label: '删除回复',
                             danger: true,
-                            onTap: () => Navigator.of(context).pop(),
+                            onTap: onReportTap!,
                           ),
                       ],
                     ),

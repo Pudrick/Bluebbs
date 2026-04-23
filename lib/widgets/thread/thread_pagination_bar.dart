@@ -3,6 +3,8 @@
 import 'package:flutter/material.dart';
 
 class ThreadPaginationBar extends StatelessWidget {
+  static const double _stackedJumpButtonBreakpoint = 450;
+
   final int currentPage;
   final int totalPages;
   final String? firstButtonLabel;
@@ -57,48 +59,111 @@ class ThreadPaginationBar extends StatelessWidget {
       );
     }
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _buildPageChip(context, colorScheme),
-          const SizedBox(height: 10),
-          Wrap(
-            alignment: WrapAlignment.center,
-            spacing: 10,
-            runSpacing: 10,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final bool useStackedJumpButtonRows =
+            constraints.maxWidth < _stackedJumpButtonBreakpoint &&
+            firstButtonLabel != null &&
+            lastButtonLabel != null;
+
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              if (firstButtonLabel != null)
-                _buildActionButton(
-                  colorScheme: colorScheme,
-                  onPressed: onFirst,
-                  icon: Icons.first_page_rounded,
-                  label: firstButtonLabel!,
+              _buildPageChip(context, colorScheme),
+              const SizedBox(height: 10),
+              if (useStackedJumpButtonRows)
+                _buildStackedJumpButtons(colorScheme)
+              else
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    if (firstButtonLabel != null)
+                      _buildActionButton(
+                        colorScheme: colorScheme,
+                        onPressed: onFirst,
+                        icon: Icons.first_page_rounded,
+                        label: firstButtonLabel!,
+                      ),
+                    _buildActionButton(
+                      colorScheme: colorScheme,
+                      onPressed: onPrev,
+                      icon: Icons.chevron_left_rounded,
+                      label: '上一页',
+                    ),
+                    _buildActionButton(
+                      colorScheme: colorScheme,
+                      onPressed: onNext,
+                      icon: Icons.chevron_right_rounded,
+                      label: '下一页',
+                    ),
+                    if (lastButtonLabel != null)
+                      _buildActionButton(
+                        colorScheme: colorScheme,
+                        onPressed: onLast,
+                        icon: Icons.last_page_rounded,
+                        label: lastButtonLabel!,
+                      ),
+                  ],
                 ),
-              _buildActionButton(
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildStackedJumpButtons(ColorScheme colorScheme) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: _buildActionButton(
                 colorScheme: colorScheme,
                 onPressed: onPrev,
                 icon: Icons.chevron_left_rounded,
                 label: '上一页',
               ),
-              _buildActionButton(
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _buildActionButton(
                 colorScheme: colorScheme,
                 onPressed: onNext,
                 icon: Icons.chevron_right_rounded,
                 label: '下一页',
               ),
-              if (lastButtonLabel != null)
-                _buildActionButton(
-                  colorScheme: colorScheme,
-                  onPressed: onLast,
-                  icon: Icons.last_page_rounded,
-                  label: lastButtonLabel!,
-                ),
-            ],
-          ),
-        ],
-      ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: _buildActionButton(
+                colorScheme: colorScheme,
+                onPressed: onFirst,
+                icon: Icons.first_page_rounded,
+                label: firstButtonLabel!,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _buildActionButton(
+                colorScheme: colorScheme,
+                onPressed: onLast,
+                icon: Icons.last_page_rounded,
+                label: lastButtonLabel!,
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 

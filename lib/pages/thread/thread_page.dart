@@ -32,8 +32,10 @@ import 'package:bluefish/widgets/thread/page_pill.dart';
 import 'package:bluefish/widgets/thread/thread_pagination_bar.dart';
 import 'package:bluefish/widgets/thread/thread_reply_sheet.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:html/parser.dart' as html_parser;
 import 'package:provider/provider.dart';
+import 'package:flutter/services.dart';
 
 const double _threadBottomBarCompactReserveWidth = 68;
 const double _threadBottomBarWideReserveWidth = 24;
@@ -240,6 +242,7 @@ class _ThreadPageContent extends StatefulWidget {
 
 class _ThreadPageContentState extends State<_ThreadPageContent> {
   final ScrollController _scrollController = ScrollController();
+  final GlobalKey _repliesStartAnchorKey = GlobalKey();
   final Map<String, bool> _lightStateOverrides = <String, bool>{};
   final Set<String> _lightingReplyPids = <String>{};
   final Map<String, int> _lightCountOverrides = <String, int>{};
@@ -250,6 +253,7 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
   String? _persistedLightedRequestKey;
   Future<Set<String>>? _persistedLightedFuture;
   bool _showScrollToTop = false;
+  bool _showScrollToRepliesStart = false;
   bool _showScrollToBottom = false;
   bool _quickActionSyncScheduled = false;
   bool _targetLocateScheduled = false;
@@ -319,6 +323,30 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
 
   void _scrollToBottomIfNeeded() {
     _jumpToEdgeIfNeeded(toTop: false);
+  }
+
+  void _scrollToRepliesStartIfNeeded() {
+    if (!_scrollController.hasClients) {
+      return;
+    }
+
+    final target = _replySectionStartOffset();
+    if (target == null) {
+      return;
+    }
+
+    final position = _scrollController.position;
+    if ((position.pixels - target).abs() <= 0.5) {
+      return;
+    }
+
+    unawaited(
+      _scrollController.animateTo(
+        target,
+        duration: _scrollAnimationDuration,
+        curve: Curves.easeOutCubic,
+      ),
+    );
   }
 
   void _jumpToEdgeIfNeeded({required bool toTop}) {
@@ -560,9 +588,12 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
 
   void _syncQuickActionsVisibility() {
     if (!mounted || !_scrollController.hasClients) {
-      if (_showScrollToTop || _showScrollToBottom) {
+      if (_showScrollToTop ||
+          _showScrollToRepliesStart ||
+          _showScrollToBottom) {
         setState(() {
           _showScrollToTop = false;
+          _showScrollToRepliesStart = false;
           _showScrollToBottom = false;
         });
       }
@@ -572,18 +603,48 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
     const double edgeTolerance = 6;
     final position = _scrollController.position;
     final bool showScrollToTop = position.pixels > edgeTolerance;
+    final repliesStartOffset = _replySectionStartOffset();
+    final bool showScrollToRepliesStart =
+        repliesStartOffset != null &&
+        (position.pixels - repliesStartOffset).abs() > edgeTolerance;
     final bool showScrollToBottom =
         position.pixels < position.maxScrollExtent - edgeTolerance;
 
     if (showScrollToTop == _showScrollToTop &&
+        showScrollToRepliesStart == _showScrollToRepliesStart &&
         showScrollToBottom == _showScrollToBottom) {
       return;
     }
 
     setState(() {
       _showScrollToTop = showScrollToTop;
+      _showScrollToRepliesStart = showScrollToRepliesStart;
       _showScrollToBottom = showScrollToBottom;
     });
+  }
+
+  double? _replySectionStartOffset() {
+    if (!_scrollController.hasClients) {
+      return null;
+    }
+
+    final targetContext = _repliesStartAnchorKey.currentContext;
+    final renderObject = targetContext?.findRenderObject();
+    if (renderObject == null || !renderObject.attached) {
+      return null;
+    }
+
+    final viewport = RenderAbstractViewport.maybeOf(renderObject);
+    if (viewport == null) {
+      return null;
+    }
+
+    final position = _scrollController.position;
+    final target = viewport
+        .getOffsetToReveal(renderObject, 0)
+        .offset
+        .clamp(position.minScrollExtent, position.maxScrollExtent);
+    return target.toDouble();
   }
 
   Future<void> _applyAuthorFilter(AuthorIdentity identity) async {
@@ -793,6 +854,22 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
 
   void _showTransientSnackBar(String message) {
     showFloatingSnackBar(context, message);
+  }
+
+  Future<void> _copyThreadLink({required String tid}) async {
+    final normalizedTid = tid.trim();
+    if (normalizedTid.isEmpty) {
+      return;
+    }
+
+    await Clipboard.setData(
+      ClipboardData(text: 'https://bbs.hupu.com/$normalizedTid'),
+    );
+    if (!mounted) {
+      return;
+    }
+
+    _showTransientSnackBar('已复制链接');
   }
 
   void _ensureThreadCollectStatusHydrated({required String tid}) {
@@ -2122,6 +2199,9 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
                   final hasLightedRepliesSection =
                       viewModel.currentPage == 1 &&
                       data.lightedReplies.isNotEmpty;
+                  final hasRepliesStartSection =
+                      viewModel.currentPage == 1 &&
+                      (hasLightedRepliesSection || data.replies.isNotEmpty);
 
                   return Stack(
                     fit: StackFit.expand,
@@ -2223,6 +2303,13 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
                                           mainFloor: data.mainFloor,
                                           contentMaxWidth: contentBodyMaxWidth,
                                         ),
+                                      ),
+                                    ),
+
+                                  if (hasRepliesStartSection)
+                                    SliverToBoxAdapter(
+                                      child: SizedBox.shrink(
+                                        key: _repliesStartAnchorKey,
                                       ),
                                     ),
 
@@ -2709,6 +2796,9 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
                     },
                     threadTid: viewModel.tid,
                     threadTitle: data.mainFloor.title,
+                    onCopyLinkTap: () {
+                      unawaited(_copyThreadLink(tid: viewModel.tid));
+                    },
                     actionAreaRightReserveWidth: actionAreaRightReserveWidth,
                     showReportAction: true,
                     isReportActionEnabled: !isViewingOwnMainThread,
@@ -2793,13 +2883,22 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
                       icon: Icons.keyboard_double_arrow_up_rounded,
                     ),
                     _buildAnimatedQuickScrollFab(
+                      visible: _showScrollToRepliesStart,
+                      heroTag: 'thread_detail_scroll_replies_start_fab',
+                      onPressed: _scrollToRepliesStartIfNeeded,
+                      tooltip: '滑至评论区开头',
+                      icon: Icons.comment_outlined,
+                    ),
+                    _buildAnimatedQuickScrollFab(
                       visible: _showScrollToBottom,
                       heroTag: 'thread_detail_scroll_bottom_fab',
                       onPressed: _scrollToBottomIfNeeded,
                       tooltip: '滑至底部',
                       icon: Icons.keyboard_double_arrow_down_rounded,
                     ),
-                    if (_showScrollToTop || _showScrollToBottom)
+                    if (_showScrollToTop ||
+                        _showScrollToRepliesStart ||
+                        _showScrollToBottom)
                       const SizedBox(height: 4),
                     FloatingActionButton(
                       heroTag: 'thread_detail_reply_fab',

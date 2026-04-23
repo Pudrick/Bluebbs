@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 class AuthorInfoWidget extends StatelessWidget {
+  static final RegExp _hanCharacterPattern = RegExp(r'[\u4E00-\u9FFF]');
+
   final FloorMeta meta;
   final bool showOpBadge;
   final bool showClientBadge;
@@ -40,8 +42,13 @@ class AuthorInfoWidget extends StatelessWidget {
     final String dateText = DateFormat(
       'yyyy-MM-dd HH:mm:ss',
     ).format(meta.postTime);
+    final String readableTime = meta.postTimeReadable.trim();
+    final String displayTime =
+        readableTime.isNotEmpty && _hanCharacterPattern.hasMatch(readableTime)
+        ? '$dateText ($readableTime)'
+        : dateText;
     final List<String> metaTexts = [
-      '$dateText (${meta.postTimeReadable})',
+      displayTime,
       if (meta.postLocation.trim().isNotEmpty) 'IP:${meta.postLocation}',
     ];
 

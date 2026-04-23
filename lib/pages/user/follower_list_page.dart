@@ -260,7 +260,7 @@ class _FollowerOverviewCard extends StatelessWidget {
                       Text(
                         newFollowerCount > 0
                             ? '最近有 $newFollowerCount 位用户关注了你'
-                            : '这里会显示最近关注你的用户',
+                            : '最近关注你的用户',
                         style: textTheme.titleLarge?.copyWith(
                           fontWeight: FontWeight.w800,
                         ),
@@ -268,7 +268,7 @@ class _FollowerOverviewCard extends StatelessWidget {
                       const SizedBox(height: 8),
                       Text(
                         hasNextPage
-                            ? '优先展示最近提醒，继续下滑还能加载更早的关注记录。'
+                            ? '优先展示最近提醒，继续下滑可加载更早的关注记录。'
                             : '当前已经展示到这次接口返回的最早关注记录了。',
                         style: textTheme.bodyMedium?.copyWith(
                           color: colorScheme.onSurfaceVariant,
