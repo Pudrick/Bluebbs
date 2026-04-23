@@ -1,7 +1,9 @@
-import 'package:bluefish/network/api_config.dart';
+import 'package:bluefish/router/app_link_handler.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+
+const String _nameInspirationUrl = 'https://bbs.hupu.com/623561300.html';
 
 class AboutPage extends StatelessWidget {
   const AboutPage({super.key});
@@ -35,11 +37,44 @@ class AboutPage extends StatelessWidget {
                           ?.copyWith(fontWeight: FontWeight.w800),
                     ),
                     const SizedBox(height: 8),
-                    Text(
-                      '这里展示的是 App 本身的版本信息；API URL 里的版本片段会单独列出。',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          '感谢',
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(color: colorScheme.onSurfaceVariant),
+                        ),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(6),
+                          onTap: () {
+                            handleSupportedAppLinkTap(
+                              context,
+                              _nameInspirationUrl,
+                            );
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 2,
+                              vertical: 1,
+                            ),
+                            child: Text(
+                              '我❤️提供的命名灵感来源',
+                              style: Theme.of(context).textTheme.bodyMedium
+                                  ?.copyWith(
+                                    color: colorScheme.primary,
+                                    decoration: TextDecoration.underline,
+                                    decorationColor: colorScheme.primary,
+                                  ),
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '。',
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(color: colorScheme.onSurfaceVariant),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -65,17 +100,6 @@ class AboutPage extends StatelessWidget {
                       (_, true) => 'Profile',
                       _ => 'Release',
                     },
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              _InfoCard(
-                title: '网络配置',
-                children: [
-                  _InfoRow(label: 'API URL 版本片段', value: ApiConfig.apiVersion),
-                  const _InfoRow(
-                    label: '说明',
-                    value: '这是上游接口要求的路径字段，不等于 App 版本号。',
                   ),
                 ],
               ),

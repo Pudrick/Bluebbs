@@ -254,15 +254,13 @@ class _ThreadInlineVideoWidgetState extends State<ThreadInlineVideoWidget> {
   }
 
   String _resolveSaveDestinationSummary(BuildContext context) {
-    final configuredPath = context
-        .read<AppSettingsViewModel>()
-        .settings
-        .videoSaveDirectoryPath;
-    if (configuredPath == null || configuredPath.isEmpty) {
-      return '默认下载目录';
-    }
-
-    return configuredPath;
+    return describeMediaSaveDestination(
+      type: SavedMediaType.video,
+      preferredDirectoryPath: context
+          .read<AppSettingsViewModel>()
+          .settings
+          .videoSaveDirectoryPath,
+    );
   }
 
   void _showSnackBar(String message) {

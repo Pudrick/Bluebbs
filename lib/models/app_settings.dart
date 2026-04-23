@@ -65,7 +65,7 @@ class AppSettings {
     72,
     168,
   ];
-  static const int defaultVideoUploadConfigRefreshIntervalHours = 24;
+  static const int defaultVideoUploadConfigRefreshIntervalHours = 72;
   static const bool defaultShowLightUnreadBadge = true;
   static const bool defaultShowFollowUnreadBadge = true;
   static const bool defaultShowReplyUnreadBadge = true;

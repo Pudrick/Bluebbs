@@ -1,4 +1,5 @@
 import 'package:bluefish/pages/settings/advanced_settings_page.dart';
+import 'package:bluefish/pages/settings/about_page.dart';
 import 'package:bluefish/pages/user/me_page.dart';
 import 'package:bluefish/pages/user/follower_list_page.dart';
 import 'package:bluefish/pages/user/user_favorites_page.dart';
@@ -100,6 +101,11 @@ GoRouter buildAppRouter() {
                     name: AppRouteNames.settings,
                     builder: (context, state) => const SettingsPage(),
                     routes: [
+                      GoRoute(
+                        path: AppRoutes.aboutPathSegment,
+                        name: AppRouteNames.about,
+                        builder: (context, state) => const AboutPage(),
+                      ),
                       GoRoute(
                         path: AppRoutes.advancedSettingsPathSegment,
                         name: AppRouteNames.advancedSettings,

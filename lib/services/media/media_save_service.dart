@@ -1,8 +1,12 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 enum SavedMediaType { image, video }
+
+const String androidImageRelativeDirectory = 'Pictures/BlueFish';
+const String androidVideoRelativeDirectory = 'Movies/BlueFish';
 
 class SavedMediaFile {
   final SavedMediaType type;
@@ -25,10 +29,49 @@ class MediaSaveException implements Exception {
   String toString() => message;
 }
 
+abstract interface class AndroidMediaStoreSaveDelegate {
+  Future<SavedMediaFile> saveMedia({
+    required SavedMediaType type,
+    required String fileName,
+    required String mimeType,
+    required Uint8List bytes,
+  });
+}
+
+String describeMediaSaveDestination({
+  required SavedMediaType type,
+  String? preferredDirectoryPath,
+}) {
+  if (Platform.isAndroid) {
+    return switch (type) {
+      SavedMediaType.image => androidImageRelativeDirectory,
+      SavedMediaType.video => androidVideoRelativeDirectory,
+    };
+  }
+
+  final normalizedPreferredDirectoryPath = preferredDirectoryPath?.trim();
+  if (normalizedPreferredDirectoryPath == null ||
+      normalizedPreferredDirectoryPath.isEmpty) {
+    return '默认下载目录';
+  }
+
+  return normalizedPreferredDirectoryPath;
+}
+
 class MediaSaveService {
   final http.Client _client;
+  final AndroidMediaStoreSaveDelegate _androidMediaStoreSaveDelegate;
+  final bool Function()? _isAndroidOverride;
 
-  MediaSaveService({required http.Client client}) : _client = client;
+  MediaSaveService({
+    required http.Client client,
+    AndroidMediaStoreSaveDelegate? androidMediaStoreSaveDelegate,
+    bool Function()? isAndroidOverride,
+  }) : _client = client,
+       _androidMediaStoreSaveDelegate =
+           androidMediaStoreSaveDelegate ??
+           const _MethodChannelAndroidMediaStoreSaveDelegate(),
+       _isAndroidOverride = isAndroidOverride;
 
   Future<SavedMediaFile> saveImage({
     required String url,
@@ -62,10 +105,6 @@ class MediaSaveService {
       throw const MediaSaveException('媒体地址无效，无法保存。');
     }
 
-    final directory = await _resolveTargetDirectory(
-      preferredDirectoryPath: preferredDirectoryPath,
-    );
-
     http.StreamedResponse response;
     try {
       response = await _client.send(http.Request('GET', uri));
@@ -88,6 +127,19 @@ class MediaSaveService {
       originalFileName ?? '${DateTime.now().millisecondsSinceEpoch}$extension',
       fallbackExtension: extension,
     );
+
+    if (_isAndroid()) {
+      return _saveAndroidMedia(
+        type: type,
+        response: response,
+        fileName: fileName,
+        contentType: contentType,
+      );
+    }
+
+    final directory = await _resolveTargetDirectory(
+      preferredDirectoryPath: preferredDirectoryPath,
+    );
     final file = await _resolveUniqueFile(directory, fileName);
 
     IOSink? sink;
@@ -104,6 +156,40 @@ class MediaSaveService {
     }
 
     return SavedMediaFile(type: type, path: file.path, fileName: fileName);
+  }
+
+  Future<SavedMediaFile> _saveAndroidMedia({
+    required SavedMediaType type,
+    required http.StreamedResponse response,
+    required String fileName,
+    required String? contentType,
+  }) async {
+    Uint8List bytes;
+    try {
+      bytes = await response.stream.toBytes();
+    } on Exception {
+      throw const MediaSaveException('下载媒体失败，请稍后重试。');
+    }
+
+    final resolvedMetadata = _resolveAndroidMediaMetadata(
+      fileName: fileName,
+      contentType: contentType,
+      type: type,
+      bytes: bytes,
+    );
+
+    try {
+      return await _androidMediaStoreSaveDelegate.saveMedia(
+        type: type,
+        fileName: resolvedMetadata.fileName,
+        mimeType: resolvedMetadata.mimeType,
+        bytes: bytes,
+      );
+    } on PlatformException catch (error) {
+      throw MediaSaveException(error.message ?? '保存媒体到系统媒体库失败。');
+    } on Exception {
+      throw const MediaSaveException('保存媒体到系统媒体库失败。');
+    }
   }
 
   Future<Directory> _resolveTargetDirectory({
@@ -180,22 +266,7 @@ class MediaSaveService {
       return originalExtension;
     }
 
-    final normalizedContentType = contentType?.split(';').first.trim();
-    final extensionFromContentType = switch (normalizedContentType) {
-      'image/jpeg' => '.jpg',
-      'image/png' => '.png',
-      'image/webp' => '.webp',
-      'image/gif' => '.gif',
-      'image/bmp' => '.bmp',
-      'image/heic' => '.heic',
-      'video/mp4' => '.mp4',
-      'video/quicktime' => '.mov',
-      'video/webm' => '.webm',
-      'video/x-msvideo' => '.avi',
-      'video/x-matroska' => '.mkv',
-      'application/vnd.apple.mpegurl' => '.m3u8',
-      _ => null,
-    };
+    final extensionFromContentType = _fileExtensionForMimeType(contentType);
     if (extensionFromContentType != null) {
       return extensionFromContentType;
     }
@@ -203,6 +274,51 @@ class MediaSaveService {
     return switch (type) {
       SavedMediaType.image => '.jpg',
       SavedMediaType.video => '.mp4',
+    };
+  }
+
+  ({String fileName, String mimeType}) _resolveAndroidMediaMetadata({
+    required String fileName,
+    required String? contentType,
+    required SavedMediaType type,
+    required Uint8List bytes,
+  }) {
+    final detectedMimeType = _detectMimeTypeFromBytes(bytes);
+    final resolvedMimeType =
+        detectedMimeType ??
+        _resolveMimeType(
+          fileName: fileName,
+          contentType: contentType,
+          type: type,
+        );
+    final resolvedExtension = _fileExtensionForMimeType(resolvedMimeType);
+    final resolvedFileName = resolvedExtension == null
+        ? fileName
+        : _replaceFileExtension(fileName, resolvedExtension);
+
+    return (fileName: resolvedFileName, mimeType: resolvedMimeType);
+  }
+
+  String _resolveMimeType({
+    required String fileName,
+    required String? contentType,
+    required SavedMediaType type,
+  }) {
+    final normalizedContentType = contentType?.split(';').first.trim();
+    if (normalizedContentType != null && normalizedContentType.isNotEmpty) {
+      return normalizedContentType;
+    }
+
+    final mimeTypeFromExtension = _mimeTypeForExtension(
+      _extractExtension(fileName),
+    );
+    if (mimeTypeFromExtension != null) {
+      return mimeTypeFromExtension;
+    }
+
+    return switch (type) {
+      SavedMediaType.image => 'image/jpeg',
+      SavedMediaType.video => 'video/mp4',
     };
   }
 
@@ -217,6 +333,130 @@ class MediaSaveService {
     }
 
     return fileName.substring(dotIndex);
+  }
+
+  String? _fileExtensionForMimeType(String? contentType) {
+    final normalizedContentType = contentType?.split(';').first.trim();
+    if (normalizedContentType == null || normalizedContentType.isEmpty) {
+      return null;
+    }
+
+    return switch (normalizedContentType.toLowerCase()) {
+      'image/jpeg' => '.jpg',
+      'image/png' => '.png',
+      'image/webp' => '.webp',
+      'image/gif' => '.gif',
+      'image/bmp' => '.bmp',
+      'image/heic' => '.heic',
+      'video/mp4' => '.mp4',
+      'video/quicktime' => '.mov',
+      'video/webm' => '.webm',
+      'video/x-msvideo' => '.avi',
+      'video/x-matroska' => '.mkv',
+      'application/vnd.apple.mpegurl' => '.m3u8',
+      _ => null,
+    };
+  }
+
+  String? _mimeTypeForExtension(String? extension) {
+    final normalizedExtension = extension?.toLowerCase();
+    return switch (normalizedExtension) {
+      '.jpg' || '.jpeg' => 'image/jpeg',
+      '.png' => 'image/png',
+      '.webp' => 'image/webp',
+      '.gif' => 'image/gif',
+      '.bmp' => 'image/bmp',
+      '.heic' => 'image/heic',
+      '.mp4' => 'video/mp4',
+      '.mov' => 'video/quicktime',
+      '.webm' => 'video/webm',
+      '.avi' => 'video/x-msvideo',
+      '.mkv' => 'video/x-matroska',
+      '.m3u8' => 'application/vnd.apple.mpegurl',
+      _ => null,
+    };
+  }
+
+  String _replaceFileExtension(String fileName, String desiredExtension) {
+    final currentExtension = _extractExtension(fileName);
+    if (currentExtension == null) {
+      return '$fileName$desiredExtension';
+    }
+    if (currentExtension.toLowerCase() == desiredExtension.toLowerCase()) {
+      return fileName;
+    }
+
+    return fileName.substring(0, fileName.length - currentExtension.length) +
+        desiredExtension;
+  }
+
+  String? _detectMimeTypeFromBytes(Uint8List bytes) {
+    if (_startsWithBytes(bytes, const <int>[0x47, 0x49, 0x46, 0x38]) &&
+        bytes.length >= 6 &&
+        (bytes[4] == 0x37 || bytes[4] == 0x39) &&
+        bytes[5] == 0x61) {
+      return 'image/gif';
+    }
+
+    if (_startsWithBytes(bytes, const <int>[
+      0x89,
+      0x50,
+      0x4E,
+      0x47,
+      0x0D,
+      0x0A,
+      0x1A,
+      0x0A,
+    ])) {
+      return 'image/png';
+    }
+
+    if (_startsWithBytes(bytes, const <int>[0xFF, 0xD8, 0xFF])) {
+      return 'image/jpeg';
+    }
+
+    if (_matchesAscii(bytes: bytes, offset: 0, value: 'RIFF') &&
+        _matchesAscii(bytes: bytes, offset: 8, value: 'WEBP')) {
+      return 'image/webp';
+    }
+
+    if (_startsWithBytes(bytes, const <int>[0x42, 0x4D])) {
+      return 'image/bmp';
+    }
+
+    return null;
+  }
+
+  bool _startsWithBytes(Uint8List bytes, List<int> signature) {
+    if (bytes.length < signature.length) {
+      return false;
+    }
+
+    for (var index = 0; index < signature.length; index += 1) {
+      if (bytes[index] != signature[index]) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  bool _matchesAscii({
+    required Uint8List bytes,
+    required int offset,
+    required String value,
+  }) {
+    if (offset < 0 || bytes.length < offset + value.length) {
+      return false;
+    }
+
+    for (var index = 0; index < value.length; index += 1) {
+      if (bytes[offset + index] != value.codeUnitAt(index)) {
+        return false;
+      }
+    }
+
+    return true;
   }
 
   String _sanitizeFileName(
@@ -249,5 +489,45 @@ class MediaSaveService {
       suffix += 1;
     }
     return candidate;
+  }
+
+  bool _isAndroid() => _isAndroidOverride?.call() ?? Platform.isAndroid;
+}
+
+class _MethodChannelAndroidMediaStoreSaveDelegate
+    implements AndroidMediaStoreSaveDelegate {
+  static const MethodChannel _channel = MethodChannel('bluefish/media_save');
+
+  const _MethodChannelAndroidMediaStoreSaveDelegate();
+
+  @override
+  Future<SavedMediaFile> saveMedia({
+    required SavedMediaType type,
+    required String fileName,
+    required String mimeType,
+    required Uint8List bytes,
+  }) async {
+    final result = await _channel.invokeMapMethod<String, Object?>(
+      'saveMediaToGallery',
+      <String, Object?>{
+        'mediaType': type.name,
+        'fileName': fileName,
+        'mimeType': mimeType,
+        'bytes': bytes,
+      },
+    );
+    if (result == null) {
+      throw PlatformException(code: 'empty_result', message: '系统媒体库未返回保存结果。');
+    }
+
+    final savedPath =
+        result['path'] as String? ??
+        switch (type) {
+          SavedMediaType.image => '$androidImageRelativeDirectory/$fileName',
+          SavedMediaType.video => '$androidVideoRelativeDirectory/$fileName',
+        };
+    final savedFileName = result['fileName'] as String? ?? fileName;
+
+    return SavedMediaFile(type: type, path: savedPath, fileName: savedFileName);
   }
 }

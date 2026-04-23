@@ -1,9 +1,9 @@
 import 'package:bluefish/auth/auth_session_manager.dart';
 import 'package:bluefish/auth/web_login_session_service.dart';
 import 'package:bluefish/models/app_settings.dart';
-import 'package:bluefish/pages/settings/about_page.dart';
 import 'package:bluefish/pages/settings/debug_cookie_page.dart';
 import 'package:bluefish/router/app_routes.dart';
+import 'package:bluefish/services/media/media_save_service.dart';
 import 'package:bluefish/userdata/theme_settings.dart';
 import 'package:bluefish/viewModels/app_settings_view_model.dart';
 import 'package:flutter/foundation.dart';
@@ -136,11 +136,14 @@ class SettingsPage extends StatelessWidget {
     }
   }
 
-  String _mediaSaveDirectorySummary(String? path) {
-    if (path == null || path.isEmpty) {
-      return '默认下载目录';
-    }
-    return path;
+  String _mediaSaveDirectorySummary({
+    required SavedMediaType type,
+    required String? path,
+  }) {
+    return describeMediaSaveDestination(
+      type: type,
+      preferredDirectoryPath: path,
+    );
   }
 
   String _messageBadgeRefreshSummary(int refreshIntervalSeconds) {
@@ -168,6 +171,7 @@ class SettingsPage extends StatelessWidget {
     return Consumer2<AppSettingsViewModel, AuthSessionManager>(
       builder: (context, settingsViewModel, authSessionManager, _) {
         final settings = settingsViewModel.settings;
+        final isAndroid = Theme.of(context).platform == TargetPlatform.android;
 
         return Scaffold(
           appBar: AppBar(title: const Text('设置')),
@@ -415,41 +419,66 @@ class SettingsPage extends StatelessWidget {
               _SettingsSection(
                 title: '保存',
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (isAndroid)
+                      Text(
+                        'Android 端不支持更改保存位置，媒体会自动写入系统媒体库。',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    if (isAndroid) const SizedBox(height: 12),
                     _SettingsActionTile(
                       leading: const Icon(Icons.image_outlined),
                       title: const Text('图片默认保存位置'),
                       subtitle: Text(
-                        _mediaSaveDirectorySummary(
-                          settings.imageSaveDirectoryPath,
-                        ),
+                        isAndroid
+                            ? '系统媒体库（固定）'
+                            : _mediaSaveDirectorySummary(
+                                type: SavedMediaType.image,
+                                path: settings.imageSaveDirectoryPath,
+                              ),
                       ),
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: () {
-                        _openMediaSaveDirectoryDialog(
-                          context,
-                          settingsViewModel: settingsViewModel,
-                          isImage: true,
-                        );
-                      },
+                      trailing: isAndroid
+                          ? const _DisabledActionLabel(label: '不可点击')
+                          : const Icon(Icons.chevron_right_rounded),
+                      enabled: !isAndroid,
+                      onTap: isAndroid
+                          ? null
+                          : () {
+                              _openMediaSaveDirectoryDialog(
+                                context,
+                                settingsViewModel: settingsViewModel,
+                                isImage: true,
+                              );
+                            },
                     ),
                     const Divider(height: 1),
                     _SettingsActionTile(
                       leading: const Icon(Icons.video_library_outlined),
                       title: const Text('视频默认保存位置'),
                       subtitle: Text(
-                        _mediaSaveDirectorySummary(
-                          settings.videoSaveDirectoryPath,
-                        ),
+                        isAndroid
+                            ? '系统媒体库（固定）'
+                            : _mediaSaveDirectorySummary(
+                                type: SavedMediaType.video,
+                                path: settings.videoSaveDirectoryPath,
+                              ),
                       ),
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: () {
-                        _openMediaSaveDirectoryDialog(
-                          context,
-                          settingsViewModel: settingsViewModel,
-                          isImage: false,
-                        );
-                      },
+                      trailing: isAndroid
+                          ? const _DisabledActionLabel(label: '不可点击')
+                          : const Icon(Icons.chevron_right_rounded),
+                      enabled: !isAndroid,
+                      onTap: isAndroid
+                          ? null
+                          : () {
+                              _openMediaSaveDirectoryDialog(
+                                context,
+                                settingsViewModel: settingsViewModel,
+                                isImage: false,
+                              );
+                            },
                     ),
                   ],
                 ),
@@ -465,11 +494,7 @@ class SettingsPage extends StatelessWidget {
                       subtitle: const Text('查看 App 版本、包名和开源许可'),
                       trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (context) => const AboutPage(),
-                          ),
-                        );
+                        context.pushAbout();
                       },
                     ),
                     _SettingsActionTile(
@@ -671,6 +696,7 @@ class _SettingsActionTile extends StatelessWidget {
   final Widget? title;
   final Widget? subtitle;
   final Widget? trailing;
+  final bool enabled;
   final VoidCallback? onTap;
 
   const _SettingsActionTile({
@@ -678,6 +704,7 @@ class _SettingsActionTile extends StatelessWidget {
     this.title,
     this.subtitle,
     this.trailing,
+    this.enabled = true,
     this.onTap,
   });
 
@@ -692,13 +719,31 @@ class _SettingsActionTile extends StatelessWidget {
       shape: shape,
       clipBehavior: Clip.antiAlias,
       child: ListTile(
+        enabled: enabled,
         shape: shape,
         contentPadding: const EdgeInsets.symmetric(horizontal: 4),
         leading: leading,
         title: title,
         subtitle: subtitle,
         trailing: trailing,
-        onTap: onTap,
+        onTap: enabled ? onTap : null,
+      ),
+    );
+  }
+}
+
+class _DisabledActionLabel extends StatelessWidget {
+  final String label;
+
+  const _DisabledActionLabel({required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      label,
+      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.38),
+        fontWeight: FontWeight.w600,
       ),
     );
   }
