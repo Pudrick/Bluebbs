@@ -213,7 +213,7 @@ class HtmlExportService {
     required _ExportContext context,
   }) {
     final summary = _escapeHtml(
-      data.summary.trim().isEmpty ? '补充说明' : data.summary.trim(),
+      data.summary.trim().isEmpty ? '' : data.summary.trim(),
     );
     final openAttr = data.initiallyExpanded ? ' open' : '';
     final bodyHtml = _convertDeltaToRawHtml(

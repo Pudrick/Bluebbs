@@ -44,7 +44,7 @@ class BluefishDetailsEmbedData {
 
   factory BluefishDetailsEmbedData.initial() {
     return BluefishDetailsEmbedData(
-      summary: '补充说明',
+      summary: '',
       bodyDeltaJson: _textToDeltaJson('这里可以填写需要折叠展示的补充内容。'),
     );
   }

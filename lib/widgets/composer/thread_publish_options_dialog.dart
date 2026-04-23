@@ -179,7 +179,7 @@ class _ThreadPublishOptionsDialogState
                               ),
                               icon: const Icon(Icons.send_rounded),
                               label: Text(
-                                '确认${widget.confirmVerb}到${_options.destinationLabel}',
+                                '${widget.confirmVerb}到${_options.destinationLabel}',
                               ),
                             ),
                           ),
@@ -416,7 +416,7 @@ class _VisibilitySelector extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              '用滑动切换控制发送后的浏览范围。',
+              '发送后的可见范围。',
               style: textTheme.bodyMedium?.copyWith(
                 color: colorScheme.onSurfaceVariant,
               ),

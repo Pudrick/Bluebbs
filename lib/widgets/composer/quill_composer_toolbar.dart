@@ -252,6 +252,10 @@ class _QuillComposerToolbarState extends State<QuillComposerToolbar> {
           options: _toolbarButtonOptions.listNumbers,
         ),
         _buildToggleStyleButton(
+          attribute: quill.Attribute.ul,
+          options: _toolbarButtonOptions.listBullets,
+        ),
+        _buildToggleStyleButton(
           attribute: quill.Attribute.leftAlignment,
           options: const quill.QuillToolbarToggleStyleButtonOptions(),
         ),
@@ -334,26 +338,14 @@ class _QuillComposerToolbarState extends State<QuillComposerToolbar> {
         spacing: _toolbarButtonSpacing,
         runSpacing: _toolbarButtonSpacing,
         children: [
-          _buildToggleStyleButton(
-            attribute: quill.Attribute.inlineCode,
-            options: _toolbarButtonOptions.inlineCode,
-          ),
           quill.QuillToolbarClearFormatButton(
             controller: widget.controller,
             options: _toolbarButtonOptions.clearFormat,
             baseOptions: _toolbarButtonOptions.base,
           ),
           _buildToggleStyleButton(
-            attribute: quill.Attribute.ul,
-            options: _toolbarButtonOptions.listBullets,
-          ),
-          _buildToggleStyleButton(
             attribute: quill.Attribute.blockQuote,
             options: _toolbarButtonOptions.quote,
-          ),
-          _buildToggleStyleButton(
-            attribute: quill.Attribute.codeBlock,
-            options: _toolbarButtonOptions.codeBlock,
           ),
           _buildIndentButton(
             isIncrease: true,

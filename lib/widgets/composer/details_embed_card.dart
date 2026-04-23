@@ -63,6 +63,7 @@ class _DetailsEmbedCardState extends State<DetailsEmbedCard> {
       selection: const TextSelection.collapsed(offset: 0),
     );
     final bodyFocusNode = FocusNode();
+    final sheetScrollController = ScrollController();
     final bodyScrollController = ScrollController();
 
     Future<void> insertBodyImage() async {
@@ -99,106 +100,147 @@ class _DetailsEmbedCardState extends State<DetailsEmbedCard> {
     final nextData = await showModalBottomSheet<BluefishDetailsEmbedData>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       showDragHandle: true,
-      builder: (context) {
-        final colorScheme = Theme.of(context).colorScheme;
-        final textTheme = Theme.of(context).textTheme;
+      builder: (sheetContext) {
+        final colorScheme = Theme.of(sheetContext).colorScheme;
+        final textTheme = Theme.of(sheetContext).textTheme;
 
-        return Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            8,
-            20,
-            MediaQuery.viewInsetsOf(context).bottom + 20,
+        return AnimatedPadding(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
           ),
-          child: SizedBox(
-            height: MediaQuery.sizeOf(context).height * 0.82,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '编辑折叠说明',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: summaryController,
-                  minLines: 1,
-                  maxLines: null,
-                  keyboardType: TextInputType.multiline,
-                  textInputAction: TextInputAction.newline,
-                  decoration: const InputDecoration(
-                    labelText: '折叠标题',
-                    hintText: '输入折叠标题',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  '折叠内容（支持富文本、图片、骰子等，历史视频或投票内容会安全保留）',
-                  style: textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                QuillComposerToolbar(
-                  controller: bodyController,
-                  onInsertDivider: insertBodyDivider,
-                  onInsertImagePlaceholder: insertBodyImage,
-                  onInsertDice: insertBodyDice,
-                ),
-                const SizedBox(height: 12),
-                Expanded(
-                  child: Container(
-                    width: double.infinity,
-                    decoration: BoxDecoration(
-                      color: colorScheme.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(
-                        color: colorScheme.outlineVariant.withValues(
-                          alpha: 0.35,
-                        ),
-                      ),
-                    ),
-                    child: quill.QuillEditor(
-                      focusNode: bodyFocusNode,
-                      scrollController: bodyScrollController,
-                      controller: bodyController,
-                      config: quill.QuillEditorConfig(
-                        padding: const EdgeInsets.all(12),
-                        placeholder: '输入折叠内容',
-                        scrollable: true,
-                        embedBuilders: _buildDetailsBodyEmbedBuilders(
-                          readOnly: false,
-                          fallbackBuilder: const UnsupportedEmbedBuilder(
-                            readOnly: false,
+          child: FractionallySizedBox(
+            heightFactor: 0.9,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                const double minEditorHeight = 180;
+                const double maxEditorHeight = 420;
+                const double reservedTopChromeHeight = 196;
+                const double reservedFooterHeight = 60;
+                final availableHeight = constraints.maxHeight.isFinite
+                    ? constraints.maxHeight
+                    : MediaQuery.sizeOf(sheetContext).height * 0.9;
+                final editorHeight =
+                    (availableHeight -
+                            reservedTopChromeHeight -
+                            reservedFooterHeight)
+                        .clamp(minEditorHeight, maxEditorHeight)
+                        .toDouble();
+
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: SingleChildScrollView(
+                          key: const ValueKey(
+                            'details-editor-sheet-scrollable',
+                          ),
+                          controller: sheetScrollController,
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '编辑折叠说明',
+                                style: Theme.of(context).textTheme.titleMedium
+                                    ?.copyWith(fontWeight: FontWeight.w700),
+                              ),
+                              const SizedBox(height: 16),
+                              TextField(
+                                controller: summaryController,
+                                minLines: 1,
+                                maxLines: null,
+                                keyboardType: TextInputType.multiline,
+                                textInputAction: TextInputAction.newline,
+                                decoration: const InputDecoration(
+                                  labelText: '折叠标题',
+                                  hintText: '输入折叠标题',
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                '折叠内容（支持富文本、图片、骰子等，历史视频或投票内容会安全保留）',
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              QuillComposerToolbar(
+                                controller: bodyController,
+                                onInsertDivider: insertBodyDivider,
+                                onInsertImagePlaceholder: insertBodyImage,
+                                onInsertDice: insertBodyDice,
+                              ),
+                              const SizedBox(height: 12),
+                              SizedBox(
+                                height: editorHeight,
+                                child: Container(
+                                  width: double.infinity,
+                                  decoration: BoxDecoration(
+                                    color: colorScheme.surfaceContainerLow,
+                                    borderRadius: BorderRadius.circular(18),
+                                    border: Border.all(
+                                      color: colorScheme.outlineVariant
+                                          .withValues(alpha: 0.35),
+                                    ),
+                                  ),
+                                  child: quill.QuillEditor(
+                                    focusNode: bodyFocusNode,
+                                    scrollController: bodyScrollController,
+                                    controller: bodyController,
+                                    config: quill.QuillEditorConfig(
+                                      padding: const EdgeInsets.all(12),
+                                      placeholder: '输入折叠内容',
+                                      scrollable: true,
+                                      embedBuilders:
+                                          _buildDetailsBodyEmbedBuilders(
+                                            readOnly: false,
+                                            fallbackBuilder:
+                                                const UnsupportedEmbedBuilder(
+                                                  readOnly: false,
+                                                ),
+                                          ),
+                                      unknownEmbedBuilder:
+                                          const UnsupportedEmbedBuilder(
+                                            readOnly: false,
+                                          ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        unknownEmbedBuilder: const UnsupportedEmbedBuilder(
-                          readOnly: false,
+                      ),
+                      const SizedBox(height: 12),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: FilledButton(
+                          key: const ValueKey('details-editor-save-button'),
+                          onPressed: () {
+                            Navigator.of(sheetContext).pop(
+                              widget.data.copyWith(
+                                summary: summaryController.text,
+                                bodyDeltaJson: _serializeDeltaJson(
+                                  bodyController,
+                                ),
+                                initiallyExpanded: _expanded,
+                              ),
+                            );
+                          },
+                          child: const Text('保存'),
                         ),
                       ),
-                    ),
+                    ],
                   ),
-                ),
-                const SizedBox(height: 12),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: FilledButton(
-                    onPressed: () {
-                      Navigator.of(context).pop(
-                        widget.data.copyWith(
-                          summary: summaryController.text,
-                          bodyDeltaJson: _serializeDeltaJson(bodyController),
-                          initiallyExpanded: _expanded,
-                        ),
-                      );
-                    },
-                    child: const Text('保存'),
-                  ),
-                ),
-              ],
+                );
+              },
             ),
           ),
         );
@@ -207,6 +249,7 @@ class _DetailsEmbedCardState extends State<DetailsEmbedCard> {
 
     summaryController.dispose();
     bodyFocusNode.dispose();
+    sheetScrollController.dispose();
     bodyScrollController.dispose();
     bodyController.dispose();
 
@@ -291,7 +334,7 @@ class _DetailsEmbedCardState extends State<DetailsEmbedCard> {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final summary = widget.data.summary.trim().isEmpty
-        ? '补充说明'
+        ? ''
         : widget.data.summary.trim();
 
     return Container(

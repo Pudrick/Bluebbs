@@ -514,7 +514,7 @@ class _RichTextModeSection extends StatelessWidget {
         ComposerAccessoryPanel(
           title: '附件与后续扩展',
           description:
-              '已选择的图片和视频附件会显示在这里，过大的正文预览会按设置自动缩放，后续接入真实上传时会继续复用这层附件能力。',
+              '已选择的图片和视频附件会显示在这里，过大的正文预览会按设置自动缩放。',
           attachments: draft.attachments,
           onRemoveAttachment: viewModel.removeRichTextAttachment,
         ),

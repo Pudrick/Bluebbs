@@ -7,6 +7,15 @@ import 'package:flutter/material.dart';
 import '../../models/composer/composer_emotion_catalog.dart';
 import '../../viewModels/composer_emotion_catalog_controller.dart';
 
+const double _composerEmotionPickerHeightFactor = 0.72;
+const double _composerEmotionCategoryStripHeight = 98;
+const EdgeInsets _composerEmotionCategoryStripPadding = EdgeInsets.fromLTRB(
+  16,
+  6,
+  16,
+  14,
+);
+
 Future<ComposerEmotion?> showComposerEmotionPickerSheet({
   required BuildContext context,
   required ComposerEmotionCatalogController catalogController,
@@ -69,7 +78,9 @@ class _ComposerEmotionPickerSheetState
           top: false,
           child: SizedBox(
             key: const ValueKey('composer-emotion-picker-sheet'),
-            height: MediaQuery.sizeOf(context).height * 0.74,
+            height:
+                MediaQuery.sizeOf(context).height *
+                _composerEmotionPickerHeightFactor,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -304,13 +315,13 @@ class _EmotionCategoryStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     if (categories.isEmpty) {
-      return const SizedBox(height: 92);
+      return const SizedBox(height: _composerEmotionCategoryStripHeight);
     }
 
     return Container(
       key: const ValueKey('composer-emotion-category-strip'),
-      height: 92,
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      height: _composerEmotionCategoryStripHeight,
+      padding: _composerEmotionCategoryStripPadding,
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerLowest,
         border: Border(
@@ -329,56 +340,57 @@ class _EmotionCategoryStrip extends StatelessWidget {
 
           return SizedBox(
             width: 82,
-            child: Tooltip(
-              message: category.label,
-              child: Semantics(
-                label: category.label,
-                selected: isSelected,
-                button: true,
-                child: Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    key: ValueKey('composer-emotion-category-$index'),
-                    borderRadius: BorderRadius.circular(18),
-                    onTap: () => onSelected(index),
-                    child: Ink(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? colorScheme.primaryContainer
-                            : colorScheme.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(
-                          color: isSelected
-                              ? colorScheme.primary.withValues(alpha: 0.35)
-                              : colorScheme.outlineVariant.withValues(
-                                  alpha: 0.28,
-                                ),
+            child: Center(
+              child: Tooltip(
+                message: category.label,
+                child: Semantics(
+                  label: category.label,
+                  selected: isSelected,
+                  button: true,
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      key: ValueKey('composer-emotion-category-$index'),
+                      borderRadius: BorderRadius.circular(18),
+                      onTap: () => onSelected(index),
+                      child: Ink(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 8,
                         ),
-                      ),
-                      child: DecoratedBox(
                         decoration: BoxDecoration(
                           color: isSelected
-                              ? colorScheme.surface.withValues(alpha: 0.72)
-                              : colorScheme.surfaceContainerHighest.withValues(
-                                  alpha: 0.5,
-                                ),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(6),
-                          child: _EmotionImage(
-                            sourceUrl: category.thumbnailUrl,
-                            cacheManager: controller.cacheManager,
-                            cacheKey: category.thumbnailUrl == null
-                                ? null
-                                : controller.cacheKeyFor(
-                                    category.thumbnailUrl!,
+                              ? colorScheme.primaryContainer
+                              : colorScheme.surfaceContainerLow,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(
+                            color: isSelected
+                                ? colorScheme.primary.withValues(alpha: 0.35)
+                                : colorScheme.outlineVariant.withValues(
+                                    alpha: 0.28,
                                   ),
-                            fit: BoxFit.contain,
+                          ),
+                        ),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: isSelected
+                                ? colorScheme.surface.withValues(alpha: 0.72)
+                                : colorScheme.surfaceContainerHighest
+                                      .withValues(alpha: 0.5),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(6),
+                            child: _EmotionImage(
+                              sourceUrl: category.thumbnailUrl,
+                              cacheManager: controller.cacheManager,
+                              cacheKey: category.thumbnailUrl == null
+                                  ? null
+                                  : controller.cacheKeyFor(
+                                      category.thumbnailUrl!,
+                                    ),
+                              fit: BoxFit.contain,
+                            ),
                           ),
                         ),
                       ),
