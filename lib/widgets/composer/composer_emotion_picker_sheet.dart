@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 import '../../models/composer/composer_emotion_catalog.dart';
 import '../../viewModels/composer_emotion_catalog_controller.dart';
 
-const double _composerEmotionPickerHeightFactor = 0.72;
+const double _composerEmotionPickerHeightFactor = 0.5;
 const double _composerEmotionCategoryStripHeight = 98;
 const EdgeInsets _composerEmotionCategoryStripPadding = EdgeInsets.fromLTRB(
   16,
@@ -522,6 +522,7 @@ class _EmotionGridTile extends StatelessWidget {
                         sourceUrl: emotion.url,
                         cacheManager: controller.cacheManager,
                         cacheKey: controller.cacheKeyFor(emotion.url),
+                        fallbackIcon: Icons.emoji_emotions_outlined,
                         fit: BoxFit.contain,
                       ),
                     ),
@@ -723,6 +724,12 @@ class _EmotionCategoryStrip extends StatelessWidget {
                                   : controller.cacheKeyFor(
                                       category.thumbnailUrl!,
                                     ),
+                              fallbackIcon:
+                                  category.label ==
+                                      ComposerEmotionCatalogController
+                                          .favoriteCategoryLabel
+                                  ? Icons.collections_bookmark_outlined
+                                  : Icons.emoji_emotions_outlined,
                               fit: BoxFit.contain,
                             ),
                           ),
@@ -744,12 +751,14 @@ class _EmotionImage extends StatelessWidget {
   final String? sourceUrl;
   final BaseCacheManager cacheManager;
   final String? cacheKey;
+  final IconData fallbackIcon;
   final BoxFit fit;
 
   const _EmotionImage({
     required this.sourceUrl,
     required this.cacheManager,
     required this.cacheKey,
+    required this.fallbackIcon,
     required this.fit,
   });
 
@@ -785,7 +794,7 @@ class _EmotionImage extends StatelessWidget {
   Widget _buildFallback(BuildContext context) {
     return Center(
       child: Icon(
-        Icons.emoji_emotions_outlined,
+        fallbackIcon,
         size: 20,
         color: Theme.of(context).colorScheme.onSurfaceVariant,
       ),

@@ -594,15 +594,6 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
                                           fontWeight: FontWeight.w800,
                                         ),
                                       ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        widget.allowVideoAttachments
-                                            ? '支持富文本、折叠说明、图片、骰子和视频附件。'
-                                            : '支持富文本、折叠说明、图片和骰子。',
-                                        style: textTheme.bodySmall?.copyWith(
-                                          color: colorScheme.onSurfaceVariant,
-                                        ),
-                                      ),
                                     ],
                                   ),
                                 ),

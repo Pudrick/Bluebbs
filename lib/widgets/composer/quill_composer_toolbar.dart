@@ -10,6 +10,7 @@ import '../../services/composer/composer_link_type_codec.dart';
 import '../../viewModels/composer_emotion_catalog_controller.dart';
 import 'composer_link_editor_dialog.dart';
 import 'composer_emotion_picker_sheet.dart';
+import 'quill_color_picker_dialog.dart';
 
 const quill.QuillSimpleToolbarButtonOptions _toolbarButtonOptions =
     quill.QuillSimpleToolbarButtonOptions();
@@ -47,10 +48,31 @@ class _QuillComposerToolbarState extends State<QuillComposerToolbar> {
   bool _isExpanded = false;
   ComposerEmotionCatalogController? _fallbackEmotionCatalogController;
 
+  Future<void> _openColorPicker(
+    quill.QuillController controller,
+    bool isBackground,
+  ) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    await showComposerQuillColorPickerDialog(
+      context: context,
+      controller: controller,
+      isBackground: isBackground,
+    );
+  }
+
   void _toggleExpanded() {
     setState(() {
       _isExpanded = !_isExpanded;
     });
+  }
+
+  VoidCallback _wrapBlockEmbedInsertionForPlatform(VoidCallback action) {
+    return () {
+      if (Theme.of(context).platform == TargetPlatform.android) {
+        FocusManager.instance.primaryFocus?.unfocus();
+      }
+      action();
+    };
   }
 
   Future<void> _openEmotionPickerSheet() async {
@@ -270,14 +292,18 @@ class _QuillComposerToolbarState extends State<QuillComposerToolbar> {
         quill.QuillToolbarColorButton(
           controller: widget.controller,
           isBackground: false,
-          options: _toolbarButtonOptions.color,
+          options: quill.QuillToolbarColorButtonOptions(
+            customOnPressedCallback: _openColorPicker,
+          ),
           baseOptions: _toolbarButtonOptions.base,
         ),
         if (widget.showBackgroundColorButton)
           quill.QuillToolbarColorButton(
             controller: widget.controller,
             isBackground: true,
-            options: _toolbarButtonOptions.backgroundColor,
+            options: quill.QuillToolbarColorButtonOptions(
+              customOnPressedCallback: _openColorPicker,
+            ),
             baseOptions: _toolbarButtonOptions.base,
           ),
         _buildCustomActionButton(
@@ -357,13 +383,17 @@ class _QuillComposerToolbarState extends State<QuillComposerToolbar> {
           ),
           if (widget.onInsertDetails != null)
             _buildCustomActionButton(
-              onPressed: widget.onInsertDetails!,
+              onPressed: _wrapBlockEmbedInsertionForPlatform(
+                widget.onInsertDetails!,
+              ),
               icon: Icons.unfold_more_rounded,
               tooltip: '折叠说明',
             ),
           if (widget.onInsertDice != null)
             _buildCustomActionButton(
-              onPressed: widget.onInsertDice!,
+              onPressed: _wrapBlockEmbedInsertionForPlatform(
+                widget.onInsertDice!,
+              ),
               icon: Icons.casino_outlined,
               tooltip: '骰子',
             ),

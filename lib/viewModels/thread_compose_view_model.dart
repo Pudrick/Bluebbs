@@ -15,6 +15,7 @@ import '../services/composer/thread_publish_service.dart';
 import '../services/composer/thread_video_upload_service.dart';
 import '../services/composer/vote_crop_temp_file_service.dart';
 import '../services/vote/vote_create_service.dart';
+import '../utils/thread_title_mask_rules.dart';
 import 'rich_text_composer_controller.dart';
 
 class ThreadComposeViewModel extends ChangeNotifier {
@@ -28,6 +29,7 @@ class ThreadComposeViewModel extends ChangeNotifier {
   late final RichTextComposerController _richTextComposer;
 
   String _title = '';
+  bool _isSpoiler = false;
   bool _isSubmitting = false;
   bool _isRestoringInitialDraft = false;
   String? _statusMessage;
@@ -75,7 +77,7 @@ class ThreadComposeViewModel extends ChangeNotifier {
 
   RichTextThreadDraft get richTextDraft =>
       RichTextThreadDraft.fromComposerContent(
-        title: _title,
+        title: submitTitle,
         content: _richTextComposer.content,
         voteDraft: _voteDraft,
         createdVoteId: _createdVoteId,
@@ -97,7 +99,8 @@ class ThreadComposeViewModel extends ChangeNotifier {
   bool get isEditMode =>
       (_editThreadId ?? _initialEditThreadId)?.trim().isNotEmpty == true;
   String get pageTitle => isEditMode ? '编辑主贴' : '发送主贴';
-  String get publishButtonLabel => isEditMode ? '保存修改' : '发布图文主贴';
+  String get publishButtonLabel => isEditMode ? '保存修改' : '发送主贴';
+  bool get isSpoiler => _isSpoiler;
 
   bool get canPublish {
     if (_isSubmitting || _isRestoringInitialDraft) {
@@ -122,6 +125,8 @@ class ThreadComposeViewModel extends ChangeNotifier {
   }
 
   String get currentTitle => _title;
+  String get submitTitle =>
+      buildThreadTitleForSubmission(_title, isSpoiler: _isSpoiler);
 
   String get richTextPreviewHtml => _richTextComposer.previewHtml;
 
@@ -283,6 +288,15 @@ class ThreadComposeViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  void updateSpoiler(bool value) {
+    if (_isSpoiler == value) {
+      return;
+    }
+
+    _isSpoiler = value;
+    notifyListeners();
+  }
+
   void insertDetailsEmbed() {
     _richTextComposer.insertDetailsEmbed();
   }
@@ -386,7 +400,7 @@ class ThreadComposeViewModel extends ChangeNotifier {
       final submitContent = await _richTextComposer
           .buildSubmitExportedContentAsync(voteId: _createdVoteId);
       final draftForPublish = RichTextThreadDraft.fromComposerContent(
-        title: _title,
+        title: submitTitle,
         content: submitContent,
         voteDraft: currentVoteDraft,
         createdVoteId: _createdVoteId,
@@ -516,7 +530,10 @@ class ThreadComposeViewModel extends ChangeNotifier {
   }
 
   void _applyRestoreResult(ThreadEditRestoreResult restored) {
-    _title = restored.title;
+    _isSpoiler = hasSpoilerThreadTitlePrefix(restored.title);
+    _title = _isSpoiler
+        ? removeSpoilerThreadTitlePrefix(restored.title)
+        : restored.title;
     _richTextComposer.replaceContent(restored.composerContent);
     _editThreadId = restored.tid;
     _topicId = restored.topicId;

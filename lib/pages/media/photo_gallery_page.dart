@@ -223,7 +223,7 @@ class _PhotoGalleryPageState extends State<PhotoGalleryPage> {
                   tooltip: _isAddingFavorite ? '正在加入收藏' : '加入收藏',
                   icon: _isAddingFavorite
                       ? Icons.hourglass_top_rounded
-                      : Icons.star_rounded,
+                      : Icons.emoji_emotions_outlined,
                   onPressed: _isAddingFavorite
                       ? null
                       : _addCurrentImageToFavorites,

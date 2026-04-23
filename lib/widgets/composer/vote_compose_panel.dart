@@ -843,6 +843,7 @@ class _VoteOptionEditor extends StatelessWidget {
     final previewProvider = imageUrl == null || imageUrl.isEmpty
         ? null
         : resolveComposerImageProvider(imageUrl);
+    final pickImageTooltip = previewProvider == null ? '选择图片' : '更换图片';
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -916,11 +917,18 @@ class _VoteOptionEditor extends StatelessWidget {
               spacing: 10,
               runSpacing: 8,
               children: [
-                OutlinedButton.icon(
+                IconButton.outlined(
                   key: ValueKey('vote_panel_option_${index}_pick_image_button'),
                   onPressed: onPickImage,
+                  tooltip: pickImageTooltip,
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    padding: const EdgeInsets.all(12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
                   icon: const Icon(Icons.image_outlined),
-                  label: Text(previewProvider == null ? '选择图片' : '更换图片'),
                 ),
                 if (previewProvider != null)
                   TextButton.icon(
@@ -929,7 +937,12 @@ class _VoteOptionEditor extends StatelessWidget {
                     ),
                     onPressed: onRemoveImage,
                     icon: const Icon(Icons.delete_outline_rounded),
-                    label: const Text('移除图片'),
+                    label: const Text(
+                      '移除图片',
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
               ],
             ),

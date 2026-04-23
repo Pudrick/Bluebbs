@@ -14,6 +14,7 @@ import 'package:bluefish/services/composer/thread_publish_service.dart';
 import 'package:bluefish/services/composer/video_upload_config_service.dart';
 import 'package:bluefish/services/composer/vote_crop_temp_file_service.dart';
 import 'package:bluefish/services/vote/vote_create_service.dart';
+import 'package:bluefish/utils/thread_title_mask_rules.dart';
 import 'package:bluefish/utils/floating_snack_bar.dart';
 import 'package:bluefish/viewModels/thread_compose_view_model.dart';
 import 'package:bluefish/widgets/composer/composer_accessory_panel.dart';
@@ -360,6 +361,32 @@ class _CreateThreadPageScaffoldState extends State<_CreateThreadPageScaffold> {
                 : ListView(
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 124),
                     children: [
+                      CheckboxListTile(
+                        key: const ValueKey('create_thread_spoiler_checkbox'),
+                        value: viewModel.isSpoiler,
+                        onChanged: viewModel.isSubmitting
+                            ? null
+                            : (value) =>
+                                  viewModel.updateSpoiler(value ?? false),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                        ),
+                        controlAffinity: ListTileControlAffinity.leading,
+                        tileColor: colorScheme.surfaceContainerLow,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        checkboxShape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        title: Text(
+                          '标记为剧透',
+                          style: textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
                       TextField(
                         key: const ValueKey('create_thread_title_field'),
                         controller: _titleController,
@@ -369,6 +396,12 @@ class _CreateThreadPageScaffoldState extends State<_CreateThreadPageScaffold> {
                           hintText: '输入标题',
                           filled: true,
                           fillColor: colorScheme.surfaceContainerLow,
+                          prefixIcon: viewModel.isSpoiler
+                              ? const _ThreadTitleSpoilerPrefix()
+                              : null,
+                          prefixIconConstraints: viewModel.isSpoiler
+                              ? const BoxConstraints(minWidth: 0, minHeight: 0)
+                              : null,
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(18),
                           ),
@@ -398,6 +431,40 @@ class _CreateThreadPageScaffoldState extends State<_CreateThreadPageScaffold> {
           ),
         );
       },
+    );
+  }
+}
+
+class _ThreadTitleSpoilerPrefix extends StatelessWidget {
+  const _ThreadTitleSpoilerPrefix();
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    return IgnorePointer(
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 8, 12),
+        child: DecoratedBox(
+          key: const ValueKey('create_thread_title_spoiler_prefix'),
+          decoration: BoxDecoration(
+            color: colorScheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: colorScheme.outlineVariant),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Text(
+              kSpoilerThreadTitlePrefix,
+              style: textTheme.labelLarge?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
