@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_quill/flutter_quill.dart' as quill;
 
 import '../../models/composer/composer_attachment.dart';
@@ -22,6 +23,8 @@ typedef ImagePlaceholderEmbedUpdate =
 class QuillComposerEditor extends StatefulWidget {
   final quill.QuillController controller;
   final String placeholder;
+  final double keyboardInset;
+  final bool centerCaretOnAndroidKeyboard;
   final DetailsEmbedUpdate onDetailsEmbedChanged;
   final DiceEmbedUpdate onDiceEmbedChanged;
   final CardLinkEmbedUpdate onCardLinkEmbedChanged;
@@ -34,6 +37,8 @@ class QuillComposerEditor extends StatefulWidget {
     super.key,
     required this.controller,
     required this.placeholder,
+    this.keyboardInset = 0,
+    this.centerCaretOnAndroidKeyboard = false,
     required this.onDetailsEmbedChanged,
     required this.onDiceEmbedChanged,
     required this.onCardLinkEmbedChanged,
@@ -50,9 +55,117 @@ class QuillComposerEditor extends StatefulWidget {
 class _QuillComposerEditorState extends State<QuillComposerEditor> {
   final FocusNode _focusNode = FocusNode();
   final ScrollController _scrollController = ScrollController();
+  final GlobalKey<quill.EditorState> _editorKey =
+      GlobalKey<quill.EditorState>();
+  bool _caretCenteringScheduled = false;
+  late TextSelection _lastSelection;
+
+  bool get _shouldCenterCaret =>
+      widget.centerCaretOnAndroidKeyboard &&
+      Theme.of(context).platform == TargetPlatform.android &&
+      widget.keyboardInset > 0 &&
+      _focusNode.hasFocus;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastSelection = widget.controller.selection;
+    widget.controller.addListener(_handleControllerChanged);
+    _focusNode.addListener(_handleFocusChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant QuillComposerEditor oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_handleControllerChanged);
+      widget.controller.addListener(_handleControllerChanged);
+      _lastSelection = widget.controller.selection;
+    }
+    if (oldWidget.keyboardInset != widget.keyboardInset &&
+        widget.keyboardInset > 0) {
+      _scheduleCenterCaret();
+    }
+  }
+
+  void _handleControllerChanged() {
+    final selection = widget.controller.selection;
+    if (selection == _lastSelection) {
+      return;
+    }
+    _lastSelection = selection;
+    _scheduleCenterCaret();
+  }
+
+  void _handleFocusChanged() {
+    if (_focusNode.hasFocus) {
+      _scheduleCenterCaret();
+    }
+  }
+
+  void _scheduleCenterCaret() {
+    if (!mounted || _caretCenteringScheduled || !_shouldCenterCaret) {
+      return;
+    }
+    _caretCenteringScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _caretCenteringScheduled = false;
+      _centerCaretInScrollable();
+    });
+  }
+
+  void _centerCaretInScrollable() {
+    if (!_shouldCenterCaret) {
+      return;
+    }
+    final scrollable = Scrollable.maybeOf(context);
+    final editorState = _editorKey.currentState;
+    final selection = widget.controller.selection;
+    if (scrollable == null || editorState == null || !selection.isValid) {
+      return;
+    }
+
+    final renderEditor = editorState.renderEditor;
+    if (!renderEditor.attached) {
+      return;
+    }
+    final viewport = RenderAbstractViewport.maybeOf(renderEditor);
+    if (viewport == null) {
+      return;
+    }
+
+    final caretRect = renderEditor.getLocalRectForCaret(selection.extent);
+    final targetRect = Rect.fromLTWH(
+      caretRect.left,
+      caretRect.top,
+      caretRect.width <= 0 ? 1 : caretRect.width,
+      caretRect.height <= 0 ? 1 : caretRect.height,
+    );
+    final scrollPosition = scrollable.position;
+    final targetOffset = viewport
+        .getOffsetToReveal(
+          renderEditor,
+          0.45,
+          rect: targetRect,
+          axis: Axis.vertical,
+        )
+        .offset
+        .clamp(scrollPosition.minScrollExtent, scrollPosition.maxScrollExtent);
+    if ((targetOffset - scrollPosition.pixels).abs() < 1) {
+      return;
+    }
+
+    scrollPosition.animateTo(
+      targetOffset,
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+    );
+  }
 
   @override
   void dispose() {
+    widget.controller.removeListener(_handleControllerChanged);
+    _focusNode.removeListener(_handleFocusChanged);
     _focusNode.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -81,6 +194,7 @@ class _QuillComposerEditorState extends State<QuillComposerEditor> {
         scrollController: _scrollController,
         controller: widget.controller,
         config: quill.QuillEditorConfig(
+          editorKey: _editorKey,
           scrollable: false,
           padding: const EdgeInsets.all(16),
           placeholder: widget.placeholder,

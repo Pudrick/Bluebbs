@@ -633,6 +633,8 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
                                 QuillComposerEditor(
                                   controller: _composer.controller,
                                   placeholder: widget.placeholder,
+                                  keyboardInset: keyboardInset,
+                                  centerCaretOnAndroidKeyboard: true,
                                   onDetailsEmbedChanged: _updateDetailsEmbed,
                                   onDiceEmbedChanged: _updateDiceEmbed,
                                   onCardLinkEmbedChanged: _updateCardLinkEmbed,

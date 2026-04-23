@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_quill/flutter_quill.dart' as quill;
 import 'package:provider/provider.dart';
 
@@ -65,6 +66,91 @@ class _DetailsEmbedCardState extends State<DetailsEmbedCard> {
     final bodyFocusNode = FocusNode();
     final sheetScrollController = ScrollController();
     final bodyScrollController = ScrollController();
+    final bodyEditorKey = GlobalKey<quill.EditorState>();
+    BuildContext? activeSheetContext;
+    var lastKeyboardInset = 0.0;
+    var bodyCaretCenteringScheduled = false;
+    var lastBodySelection = bodyController.selection;
+
+    void scheduleCenterBodyCaret() {
+      if (bodyCaretCenteringScheduled) {
+        return;
+      }
+      bodyCaretCenteringScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        bodyCaretCenteringScheduled = false;
+        final sheetContext = activeSheetContext;
+        final editorState = bodyEditorKey.currentState;
+        final selection = bodyController.selection;
+        if (sheetContext == null ||
+            !sheetContext.mounted ||
+            editorState == null ||
+            !selection.isValid ||
+            Theme.of(sheetContext).platform != TargetPlatform.android ||
+            lastKeyboardInset <= 0 ||
+            !bodyFocusNode.hasFocus ||
+            !bodyScrollController.hasClients) {
+          return;
+        }
+
+        final renderEditor = editorState.renderEditor;
+        if (!renderEditor.attached) {
+          return;
+        }
+        final viewport = RenderAbstractViewport.maybeOf(renderEditor);
+        if (viewport == null) {
+          return;
+        }
+
+        final caretRect = renderEditor.getLocalRectForCaret(selection.extent);
+        final targetRect = Rect.fromLTWH(
+          caretRect.left,
+          caretRect.top,
+          caretRect.width <= 0 ? 1 : caretRect.width,
+          caretRect.height <= 0 ? 1 : caretRect.height,
+        );
+        final scrollPosition = bodyScrollController.position;
+        final targetOffset = viewport
+            .getOffsetToReveal(
+              renderEditor,
+              0.45,
+              rect: targetRect,
+              axis: Axis.vertical,
+            )
+            .offset
+            .clamp(
+              scrollPosition.minScrollExtent,
+              scrollPosition.maxScrollExtent,
+            );
+        if ((targetOffset - scrollPosition.pixels).abs() < 1) {
+          return;
+        }
+
+        scrollPosition.animateTo(
+          targetOffset,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+        );
+      });
+    }
+
+    void handleBodyControllerChanged() {
+      final selection = bodyController.selection;
+      if (selection == lastBodySelection) {
+        return;
+      }
+      lastBodySelection = selection;
+      scheduleCenterBodyCaret();
+    }
+
+    void handleBodyFocusChanged() {
+      if (bodyFocusNode.hasFocus) {
+        scheduleCenterBodyCaret();
+      }
+    }
+
+    bodyController.addListener(handleBodyControllerChanged);
+    bodyFocusNode.addListener(handleBodyFocusChanged);
 
     Future<void> insertBodyImage() async {
       final picker = widget.onPickBodyImage;
@@ -103,15 +189,21 @@ class _DetailsEmbedCardState extends State<DetailsEmbedCard> {
       useSafeArea: true,
       showDragHandle: true,
       builder: (sheetContext) {
+        activeSheetContext = sheetContext;
         final colorScheme = Theme.of(sheetContext).colorScheme;
         final textTheme = Theme.of(sheetContext).textTheme;
+        final keyboardInset = MediaQuery.viewInsetsOf(sheetContext).bottom;
+        if (keyboardInset != lastKeyboardInset && keyboardInset > 0) {
+          lastKeyboardInset = keyboardInset;
+          scheduleCenterBodyCaret();
+        } else {
+          lastKeyboardInset = keyboardInset;
+        }
 
         return AnimatedPadding(
           duration: const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
-          ),
+          padding: EdgeInsets.only(bottom: keyboardInset),
           child: FractionallySizedBox(
             heightFactor: 0.9,
             child: LayoutBuilder(
@@ -188,6 +280,7 @@ class _DetailsEmbedCardState extends State<DetailsEmbedCard> {
                                     scrollController: bodyScrollController,
                                     controller: bodyController,
                                     config: quill.QuillEditorConfig(
+                                      editorKey: bodyEditorKey,
                                       padding: const EdgeInsets.all(12),
                                       placeholder: '输入折叠内容',
                                       scrollable: true,
@@ -247,6 +340,8 @@ class _DetailsEmbedCardState extends State<DetailsEmbedCard> {
       },
     );
 
+    bodyController.removeListener(handleBodyControllerChanged);
+    bodyFocusNode.removeListener(handleBodyFocusChanged);
     summaryController.dispose();
     bodyFocusNode.dispose();
     sheetScrollController.dispose();
