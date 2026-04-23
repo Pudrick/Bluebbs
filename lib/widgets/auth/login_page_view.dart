@@ -96,7 +96,9 @@ class _LoginPageViewState extends State<LoginPageView> {
         defaultTargetPlatform == TargetPlatform.windows;
   }
 
-  bool get _shouldInterceptPostLoginLanding => _isSupportedPlatform;
+  bool get _shouldObservePostLoginLanding => _isSupportedPlatform;
+
+  bool get _shouldCancelPostLoginLanding => _isWindowsPlatform;
 
   String? get _webViewUserAgent =>
       _isSupportedPlatform ? ApiConfig.userAgent : null;
@@ -105,7 +107,7 @@ class _LoginPageViewState extends State<LoginPageView> {
   void initState() {
     super.initState();
     _cookieStore.resetSessionCapture();
-    if (_shouldInterceptPostLoginLanding) {
+    if (_shouldObservePostLoginLanding) {
       _statusText = '登录完成后会自动同步登录状态，若失败可手动点击“同步登录状态”。';
     }
   }
@@ -245,15 +247,20 @@ class _LoginPageViewState extends State<LoginPageView> {
     });
   }
 
-  void _notifyInterceptedLanding(
+  void _notifyObservedPostLoginLanding(
     WebUri? targetUrl, {
     required bool hasLikelySessionCookie,
+    required bool navigationCancelled,
   }) {
     final targetText = _describeWebUri(targetUrl);
-    _cookieStore.freezeCapturedCookies();
+    if (navigationCancelled) {
+      _cookieStore.freezeCapturedCookies();
+    }
     final nextStatus = hasLikelySessionCookie
         ? '检测到登录成功跳转，正在自动同步登录状态...'
-        : '已拦截离开登录页的跳转，正在自动尝试同步登录状态...';
+        : navigationCancelled
+        ? '已拦截离开登录页的跳转，正在自动尝试同步登录状态...'
+        : '已检测到登录成功跳转，正在等待登录状态完成写入...';
     _updateStatus(nextStatus);
 
     final now = DateTime.now();
@@ -266,8 +273,12 @@ class _LoginPageViewState extends State<LoginPageView> {
 
     _lastLandingInterceptionAt = now;
     final message = hasLikelySessionCookie
-        ? '已拦截登录成功后的页面跳转，正在自动同步登录状态。'
-        : '已阻止跳出登录页：$targetText';
+        ? navigationCancelled
+              ? '已拦截登录成功后的页面跳转，正在自动同步登录状态。'
+              : '已检测到登录成功后的页面跳转，正在自动同步登录状态。'
+        : navigationCancelled
+        ? '已阻止跳出登录页：$targetText'
+        : '已检测到登录完成后的页面跳转：$targetText';
     _showMessage(message);
     _schedulePostLoginAutoSync(hasLikelySessionCookie: hasLikelySessionCookie);
   }
@@ -278,8 +289,9 @@ class _LoginPageViewState extends State<LoginPageView> {
   ) async {
     final targetUrl = navigationAction.request.url;
     await _cookieStore.captureCookiesForUri(_tryParseWebUri(targetUrl));
+    final shouldCancelNavigation = _shouldCancelPostLoginLanding;
     final isCandidate =
-        _shouldInterceptPostLoginLanding &&
+        _shouldObservePostLoginLanding &&
         navigationAction.isForMainFrame &&
         _looksLikePostLoginLanding(targetUrl);
     if (!isCandidate) {
@@ -291,15 +303,22 @@ class _LoginPageViewState extends State<LoginPageView> {
         await _cookieStore.getAllCookies(),
       );
       final hasLikelySessionCookie = _hasLikelyLoginSessionCookie(cookieJar);
-      _notifyInterceptedLanding(
+      _notifyObservedPostLoginLanding(
         targetUrl,
         hasLikelySessionCookie: hasLikelySessionCookie,
+        navigationCancelled: shouldCancelNavigation,
       );
     } catch (_) {
-      _notifyInterceptedLanding(targetUrl, hasLikelySessionCookie: false);
+      _notifyObservedPostLoginLanding(
+        targetUrl,
+        hasLikelySessionCookie: false,
+        navigationCancelled: shouldCancelNavigation,
+      );
     }
 
-    return NavigationActionPolicy.CANCEL;
+    return shouldCancelNavigation
+        ? NavigationActionPolicy.CANCEL
+        : NavigationActionPolicy.ALLOW;
   }
 
   void _scheduleAutoSync() {
@@ -319,7 +338,7 @@ class _LoginPageViewState extends State<LoginPageView> {
   }
 
   void _schedulePostLoginAutoSync({required bool hasLikelySessionCookie}) {
-    if (!_shouldInterceptPostLoginLanding) {
+    if (!_shouldObservePostLoginLanding) {
       return;
     }
     if (_isPostLoginAutoSyncScheduled) {
@@ -328,7 +347,9 @@ class _LoginPageViewState extends State<LoginPageView> {
 
     final delay = hasLikelySessionCookie
         ? const Duration(milliseconds: 250)
-        : const Duration(milliseconds: 500);
+        : _shouldCancelPostLoginLanding
+        ? const Duration(milliseconds: 500)
+        : const Duration(milliseconds: 1200);
     _postLoginAutoSyncToken += 1;
     final currentToken = _postLoginAutoSyncToken;
     _isPostLoginAutoSyncScheduled = true;
@@ -350,8 +371,7 @@ class _LoginPageViewState extends State<LoginPageView> {
 
   void _schedulePostLoginAutoSyncRetryIfNeeded() {
     final lastLandingInterceptionAt = _lastLandingInterceptionAt;
-    if (!_shouldInterceptPostLoginLanding ||
-        lastLandingInterceptionAt == null) {
+    if (!_shouldObservePostLoginLanding || lastLandingInterceptionAt == null) {
       return;
     }
     if (DateTime.now().difference(lastLandingInterceptionAt) >
@@ -453,7 +473,7 @@ class _LoginPageViewState extends State<LoginPageView> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final loginGuideText = _shouldInterceptPostLoginLanding
+    final loginGuideText = _shouldObservePostLoginLanding
         ? '检测到登录成功跳转后会自动同步并校验，若失败仍可手动点击“同步登录状态”。'
         : '打开虎扑登录页后，自动校验登录是否生效。';
 
@@ -581,7 +601,7 @@ class _LoginPageViewState extends State<LoginPageView> {
                         javaScriptEnabled: true,
                         transparentBackground: false,
                         useShouldOverrideUrlLoading:
-                            _shouldInterceptPostLoginLanding,
+                            _shouldObservePostLoginLanding,
                         mediaPlaybackRequiresUserGesture: false,
                         allowsBackForwardNavigationGestures: true,
                         thirdPartyCookiesEnabled: true,
@@ -630,7 +650,7 @@ class _LoginPageViewState extends State<LoginPageView> {
                       onLoadResource: (controller, resource) {
                         _captureCookiesForWebUri(resource.url);
                       },
-                      shouldOverrideUrlLoading: _shouldInterceptPostLoginLanding
+                      shouldOverrideUrlLoading: _shouldObservePostLoginLanding
                           ? _handleShouldOverrideUrlLoading
                           : null,
                       onCloseWindow: (controller) {

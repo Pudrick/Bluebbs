@@ -30,14 +30,18 @@ String _buildCookieHeaderForUri(AuthCookieJar cookieJar, Uri uri) {
 class WebLoginCookieStore {
   static const Duration _captureThrottleWindow = Duration(milliseconds: 800);
 
-  static final List<Uri> _windowsCookieProbeUris = <Uri>[
+  static final List<Uri> _defaultCookieProbeUris = <Uri>[
+    Uri.parse('https://hupu.com/'),
     Uri.parse('https://passport.hupu.com/'),
     Uri.parse('https://my.hupu.com/'),
     Uri.parse('https://bbs.hupu.com/'),
+    Uri.parse('https://www.hupu.com/'),
+    Uri.parse('https://m.hupu.com/'),
   ];
 
   final CookieManager _cookieManager;
   final Map<String, DateTime> _recentCaptureAtByKey = <String, DateTime>{};
+  final Set<String> _observedCookieHosts = <String>{};
 
   AuthCookieJar _capturedCookieJar = AuthCookieJar.empty;
   Future<void> _captureSequence = Future<void>.value();
@@ -55,6 +59,7 @@ class WebLoginCookieStore {
     _capturedCookieJar = AuthCookieJar.empty;
     _captureSequence = Future<void>.value();
     _recentCaptureAtByKey.clear();
+    _observedCookieHosts.clear();
   }
 
   void freezeCapturedCookies() {
@@ -74,6 +79,7 @@ class WebLoginCookieStore {
     if ((scheme != 'http' && scheme != 'https') || uri.host.trim().isEmpty) {
       return;
     }
+    _recordCookieHost(uri.host);
     if (_captureFrozen) {
       return;
     }
@@ -96,26 +102,26 @@ class WebLoginCookieStore {
 
   Future<List<AuthCookieEntry>> getAllCookies() async {
     await _captureSequence;
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
-      final collected = <AuthCookieEntry>[..._capturedCookieJar.cookies];
-      for (final uri in _windowsCookieProbeUris) {
-        final cookies = await _cookieManager.getCookies(url: WebUri.uri(uri));
-        if (cookies.isEmpty) {
-          continue;
-        }
-
-        collected.addAll(_mapCookies(cookies));
-      }
-      return AuthCookieJar.fromCookies(collected).cookies;
+    if (!kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.windows ||
+            defaultTargetPlatform == TargetPlatform.android)) {
+      // Android's plugin implementation does not expose getAllCookies();
+      // Probe the hosts observed during this short login flow so we can
+      // persist the full captured cookie set on platforms without getAllCookies().
+      return _collectCookiesByUriProbe(_buildCookieProbeUris());
     }
 
-    final cookies = await _cookieManager.getAllCookies();
-    final mappedCookies = _mapCookies(cookies);
-    final mergedCookieJar = AuthCookieJar.fromCookies(<AuthCookieEntry>[
-      ..._capturedCookieJar.cookies,
-      ...mappedCookies,
-    ]);
-    return mergedCookieJar.cookies;
+    try {
+      final cookies = await _cookieManager.getAllCookies();
+      final mappedCookies = _mapCookies(cookies);
+      final mergedCookieJar = AuthCookieJar.fromCookies(<AuthCookieEntry>[
+        ..._capturedCookieJar.cookies,
+        ...mappedCookies,
+      ]);
+      return mergedCookieJar.cookies;
+    } on UnimplementedError {
+      return _collectCookiesByUriProbe(_buildCookieProbeUris());
+    }
   }
 
   Future<void> clearAllCookies() async {
@@ -141,12 +147,75 @@ class WebLoginCookieStore {
       if (mappedCookies.isEmpty) {
         return;
       }
+      _recordCookieHostsFromCookies(mappedCookies);
 
       _capturedCookieJar = AuthCookieJar.fromCookies(<AuthCookieEntry>[
         ..._capturedCookieJar.cookies,
         ...mappedCookies,
       ]);
     } catch (_) {}
+  }
+
+  List<Uri> _buildCookieProbeUris() {
+    final hosts = <String>{
+      for (final uri in _defaultCookieProbeUris) uri.host.toLowerCase(),
+      ..._observedCookieHosts,
+    };
+    return hosts.map((host) => Uri.https(host, '/')).toList(growable: false);
+  }
+
+  Future<List<AuthCookieEntry>> _collectCookiesByUriProbe(
+    List<Uri> uris,
+  ) async {
+    final collected = <AuthCookieEntry>[..._capturedCookieJar.cookies];
+    for (final uri in uris) {
+      try {
+        final cookies = await _cookieManager.getCookies(url: WebUri.uri(uri));
+        if (cookies.isEmpty) {
+          continue;
+        }
+
+        collected.addAll(_mapCookies(cookies));
+      } catch (_) {}
+    }
+    return AuthCookieJar.fromCookies(collected).cookies;
+  }
+
+  void _recordCookieHostsFromCookies(List<AuthCookieEntry> cookies) {
+    for (final cookie in cookies) {
+      _recordCookieHost(cookie.domain);
+    }
+  }
+
+  void _recordCookieHost(String? rawHost) {
+    final normalizedHost = _normalizeCookieHost(rawHost);
+    if (normalizedHost == null) {
+      return;
+    }
+    _observedCookieHosts.add(normalizedHost);
+  }
+
+  String? _normalizeCookieHost(String? rawHost) {
+    final normalizedHost = rawHost?.trim().toLowerCase();
+    if (normalizedHost == null || normalizedHost.isEmpty) {
+      return null;
+    }
+
+    final hostWithoutLeadingDot = normalizedHost.startsWith('.')
+        ? normalizedHost.substring(1)
+        : normalizedHost;
+    if (hostWithoutLeadingDot.isEmpty) {
+      return null;
+    }
+
+    final probeUri = Uri.tryParse('https://$hostWithoutLeadingDot/');
+    final parsedHost = probeUri?.host.toLowerCase();
+    if (parsedHost == null ||
+        parsedHost.isEmpty ||
+        parsedHost != hostWithoutLeadingDot) {
+      return null;
+    }
+    return parsedHost;
   }
 
   String _captureKeyForUri(Uri uri) {
