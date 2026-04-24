@@ -146,6 +146,12 @@ class AppSettingsViewModel extends ChangeNotifier {
     );
   }
 
+  Future<void> updateHideReplySheetSourceQuote(bool hideReplySheetSourceQuote) {
+    return _applyAndPersist(
+      _settings.copyWith(hideReplySheetSourceQuote: hideReplySheetSourceQuote),
+    );
+  }
+
   Future<void> updateAutoProbeThreadRecommendStatus(
     bool autoProbeThreadRecommendStatus,
   ) {

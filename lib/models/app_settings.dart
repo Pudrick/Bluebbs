@@ -51,8 +51,9 @@ class AppSettings {
   static const int minReplyLocateCoarseProbeStride = 20;
   static const int maxReplyLocateCoarseProbeStride = 300;
   static const int defaultReplyLocateCoarseProbeStride = 100;
-  static const bool defaultGenerateJumpLogs = true;
+  static const bool defaultGenerateJumpLogs = false;
   static const bool defaultCollapseLightedRepliesEnabled = false;
+  static const bool defaultHideReplySheetSourceQuote = true;
   static const bool defaultAutoProbeThreadRecommendStatus = false;
   static const bool defaultAutoJumpToLastPageAfterReplySuccess = false;
   static const int minUnreadMessageBadgeRefreshIntervalSeconds = 0;
@@ -86,6 +87,7 @@ class AppSettings {
     replyLocateCoarseProbeStride: defaultReplyLocateCoarseProbeStride,
     generateJumpLogs: defaultGenerateJumpLogs,
     defaultCollapseLightedReplies: defaultCollapseLightedRepliesEnabled,
+    hideReplySheetSourceQuote: defaultHideReplySheetSourceQuote,
     autoProbeThreadRecommendStatus: defaultAutoProbeThreadRecommendStatus,
     autoJumpToLastPageAfterReplySuccess:
         defaultAutoJumpToLastPageAfterReplySuccess,
@@ -115,6 +117,7 @@ class AppSettings {
   final int replyLocateCoarseProbeStride;
   final bool generateJumpLogs;
   final bool defaultCollapseLightedReplies;
+  final bool hideReplySheetSourceQuote;
   final bool autoProbeThreadRecommendStatus;
   final bool autoJumpToLastPageAfterReplySuccess;
   final int unreadMessageBadgeRefreshIntervalSeconds;
@@ -141,6 +144,7 @@ class AppSettings {
     required this.replyLocateCoarseProbeStride,
     required this.generateJumpLogs,
     required this.defaultCollapseLightedReplies,
+    required this.hideReplySheetSourceQuote,
     required this.autoProbeThreadRecommendStatus,
     required this.autoJumpToLastPageAfterReplySuccess,
     required this.unreadMessageBadgeRefreshIntervalSeconds,
@@ -169,6 +173,8 @@ class AppSettings {
     bool generateJumpLogs = defaultGenerateJumpLogs,
     bool defaultCollapseLightedReplies =
         AppSettings.defaultCollapseLightedRepliesEnabled,
+    bool hideReplySheetSourceQuote =
+        AppSettings.defaultHideReplySheetSourceQuote,
     bool autoProbeThreadRecommendStatus =
         AppSettings.defaultAutoProbeThreadRecommendStatus,
     bool autoJumpToLastPageAfterReplySuccess =
@@ -215,6 +221,7 @@ class AppSettings {
       ),
       generateJumpLogs: generateJumpLogs,
       defaultCollapseLightedReplies: defaultCollapseLightedReplies,
+      hideReplySheetSourceQuote: hideReplySheetSourceQuote,
       autoProbeThreadRecommendStatus: autoProbeThreadRecommendStatus,
       autoJumpToLastPageAfterReplySuccess: autoJumpToLastPageAfterReplySuccess,
       unreadMessageBadgeRefreshIntervalSeconds:
@@ -255,6 +262,7 @@ class AppSettings {
     int? replyLocateCoarseProbeStride,
     bool? generateJumpLogs,
     bool? defaultCollapseLightedReplies,
+    bool? hideReplySheetSourceQuote,
     bool? autoProbeThreadRecommendStatus,
     bool? autoJumpToLastPageAfterReplySuccess,
     int? unreadMessageBadgeRefreshIntervalSeconds,
@@ -287,6 +295,8 @@ class AppSettings {
       generateJumpLogs: generateJumpLogs ?? this.generateJumpLogs,
       defaultCollapseLightedReplies:
           defaultCollapseLightedReplies ?? this.defaultCollapseLightedReplies,
+      hideReplySheetSourceQuote:
+          hideReplySheetSourceQuote ?? this.hideReplySheetSourceQuote,
       autoProbeThreadRecommendStatus:
           autoProbeThreadRecommendStatus ?? this.autoProbeThreadRecommendStatus,
       autoJumpToLastPageAfterReplySuccess:
@@ -445,6 +455,7 @@ class AppSettings {
         other.replyLocateCoarseProbeStride == replyLocateCoarseProbeStride &&
         other.generateJumpLogs == generateJumpLogs &&
         other.defaultCollapseLightedReplies == defaultCollapseLightedReplies &&
+        other.hideReplySheetSourceQuote == hideReplySheetSourceQuote &&
         other.autoProbeThreadRecommendStatus ==
             autoProbeThreadRecommendStatus &&
         other.autoJumpToLastPageAfterReplySuccess ==
@@ -477,6 +488,7 @@ class AppSettings {
     replyLocateCoarseProbeStride,
     generateJumpLogs,
     defaultCollapseLightedReplies,
+    hideReplySheetSourceQuote,
     autoProbeThreadRecommendStatus,
     autoJumpToLastPageAfterReplySuccess,
     unreadMessageBadgeRefreshIntervalSeconds,

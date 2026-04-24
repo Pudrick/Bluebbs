@@ -382,13 +382,29 @@ class SettingsPage extends StatelessWidget {
               const SizedBox(height: 16),
               _SettingsSection(
                 title: '阅读',
-                child: _SettingsSwitchTile(
-                  leading: const Icon(Icons.wb_incandescent_outlined),
-                  title: const Text('默认折叠亮回复'),
-                  subtitle: const Text('在帖子详情第 1 页中默认收起亮回复列表。'),
-                  value: settings.defaultCollapseLightedReplies,
-                  onChanged:
-                      settingsViewModel.updateDefaultCollapseLightedReplies,
+                child: Column(
+                  children: [
+                    _SettingsSwitchTile(
+                      leading: const Icon(Icons.wb_incandescent_outlined),
+                      title: const Text('默认折叠亮回复'),
+                      subtitle: const Text('在帖子详情第 1 页中默认收起亮回复列表。'),
+                      value: settings.defaultCollapseLightedReplies,
+                      onChanged:
+                          settingsViewModel.updateDefaultCollapseLightedReplies,
+                    ),
+                    const Divider(height: 1),
+                    _SettingsSwitchTile(
+                      key: const ValueKey(
+                        'settings-hide-reply-sheet-source-quote',
+                      ),
+                      leading: const Icon(Icons.format_quote_rounded),
+                      title: const Text('隐藏楼中楼回复引用原文'),
+                      subtitle: const Text('子回复引用顶部原始回复时，不在列表中重复展示。'),
+                      value: settings.hideReplySheetSourceQuote,
+                      onChanged:
+                          settingsViewModel.updateHideReplySheetSourceQuote,
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: 16),

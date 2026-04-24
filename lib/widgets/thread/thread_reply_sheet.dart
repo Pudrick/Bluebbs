@@ -23,13 +23,18 @@ Future<void> showThreadReplySheet({
   String? onlyEuid,
   String? onlyPuid,
   ThreadReplyService? service,
+  bool hideSourceQuote = true,
   ValueListenable<int>? lightStateChanges,
+  ValueListenable<int>? giftTotalStateChanges,
   Future<Set<String>> Function(Iterable<String> replyPids)?
   loadPersistedLightedPids,
   bool Function(SingleReplyFloor reply, Set<String> persistedLightedPids)?
   isLightedByViewerBuilder,
   bool Function(SingleReplyFloor reply)? isLightingLightActionBuilder,
   int Function(SingleReplyFloor reply)? lightCountBuilder,
+  String Function(SingleReplyFloor reply)? giftTotalDisplayTextBuilder,
+  bool Function(SingleReplyFloor reply)? isGiftTotalRefreshingBuilder,
+  VoidCallback? Function(SingleReplyFloor reply)? onGiftRefreshTapBuilder,
   VoidCallback? Function(
     SingleReplyFloor reply,
     Set<String> persistedLightedPids,
@@ -55,11 +60,16 @@ Future<void> showThreadReplySheet({
         onlyEuid: onlyEuid,
         onlyPuid: onlyPuid,
         service: service,
+        hideSourceQuote: hideSourceQuote,
         lightStateChanges: lightStateChanges,
+        giftTotalStateChanges: giftTotalStateChanges,
         loadPersistedLightedPids: loadPersistedLightedPids,
         isLightedByViewerBuilder: isLightedByViewerBuilder,
         isLightingLightActionBuilder: isLightingLightActionBuilder,
         lightCountBuilder: lightCountBuilder,
+        giftTotalDisplayTextBuilder: giftTotalDisplayTextBuilder,
+        isGiftTotalRefreshingBuilder: isGiftTotalRefreshingBuilder,
+        onGiftRefreshTapBuilder: onGiftRefreshTapBuilder,
         onLightTapBuilder: onLightTapBuilder,
         onUnlightTapBuilder: onUnlightTapBuilder,
         onReplyTap: onReplyTap,
@@ -77,13 +87,18 @@ class ThreadReplySheet extends StatefulWidget {
   final String? onlyEuid;
   final String? onlyPuid;
   final ThreadReplyService? service;
+  final bool hideSourceQuote;
   final ValueListenable<int>? lightStateChanges;
+  final ValueListenable<int>? giftTotalStateChanges;
   final Future<Set<String>> Function(Iterable<String> replyPids)?
   loadPersistedLightedPids;
   final bool Function(SingleReplyFloor reply, Set<String> persistedLightedPids)?
   isLightedByViewerBuilder;
   final bool Function(SingleReplyFloor reply)? isLightingLightActionBuilder;
   final int Function(SingleReplyFloor reply)? lightCountBuilder;
+  final String Function(SingleReplyFloor reply)? giftTotalDisplayTextBuilder;
+  final bool Function(SingleReplyFloor reply)? isGiftTotalRefreshingBuilder;
+  final VoidCallback? Function(SingleReplyFloor reply)? onGiftRefreshTapBuilder;
   final VoidCallback? Function(
     SingleReplyFloor reply,
     Set<String> persistedLightedPids,
@@ -102,11 +117,16 @@ class ThreadReplySheet extends StatefulWidget {
     this.onlyEuid,
     this.onlyPuid,
     this.service,
+    this.hideSourceQuote = true,
     this.lightStateChanges,
+    this.giftTotalStateChanges,
     this.loadPersistedLightedPids,
     this.isLightedByViewerBuilder,
     this.isLightingLightActionBuilder,
     this.lightCountBuilder,
+    this.giftTotalDisplayTextBuilder,
+    this.isGiftTotalRefreshingBuilder,
+    this.onGiftRefreshTapBuilder,
     this.onLightTapBuilder,
     this.onUnlightTapBuilder,
     this.onReplyTap,
@@ -859,25 +879,12 @@ class _ThreadReplySheetState extends State<ThreadReplySheet> {
             }
 
             final reply = node.replies[index];
-            final lightStateChanges = widget.lightStateChanges;
-            final replyCard = lightStateChanges == null
-                ? _buildReplyListItem(
-                    node,
-                    reply: reply,
-                    viewerPuid: viewerPuid,
-                    threadGiftService: threadGiftService,
-                  )
-                : ValueListenableBuilder<int>(
-                    valueListenable: lightStateChanges,
-                    builder: (context, _, __) {
-                      return _buildReplyListItem(
-                        node,
-                        reply: reply,
-                        viewerPuid: viewerPuid,
-                        threadGiftService: threadGiftService,
-                      );
-                    },
-                  );
+            final replyCard = _buildReplyListItemWithStateListeners(
+              node,
+              reply: reply,
+              viewerPuid: viewerPuid,
+              threadGiftService: threadGiftService,
+            );
             return Padding(
               padding: EdgeInsets.only(
                 bottom: index == node.replies.length - 1 ? 0 : 10,
@@ -888,6 +895,53 @@ class _ThreadReplySheetState extends State<ThreadReplySheet> {
         ),
       ),
     ];
+  }
+
+  Widget _buildReplyListItemWithStateListeners(
+    _ReplyChainNodeState node, {
+    required SingleReplyFloor reply,
+    required String? viewerPuid,
+    required ThreadGiftService threadGiftService,
+  }) {
+    Widget buildItem() {
+      return _buildReplyListItem(
+        node,
+        reply: reply,
+        viewerPuid: viewerPuid,
+        threadGiftService: threadGiftService,
+      );
+    }
+
+    final lightStateChanges = widget.lightStateChanges;
+    final giftTotalStateChanges = widget.giftTotalStateChanges;
+
+    if (lightStateChanges == null && giftTotalStateChanges == null) {
+      return buildItem();
+    }
+
+    if (lightStateChanges == null) {
+      return ValueListenableBuilder<int>(
+        valueListenable: giftTotalStateChanges!,
+        builder: (context, _, __) => buildItem(),
+      );
+    }
+
+    if (giftTotalStateChanges == null) {
+      return ValueListenableBuilder<int>(
+        valueListenable: lightStateChanges,
+        builder: (context, _, __) => buildItem(),
+      );
+    }
+
+    return ValueListenableBuilder<int>(
+      valueListenable: lightStateChanges,
+      builder: (context, _, __) {
+        return ValueListenableBuilder<int>(
+          valueListenable: giftTotalStateChanges,
+          builder: (context, _, __) => buildItem(),
+        );
+      },
+    );
   }
 
   Widget _buildReplyListItem(
@@ -910,6 +964,11 @@ class _ThreadReplySheetState extends State<ThreadReplySheet> {
       viewerPuid: viewerPuid,
       floorNumber: reply.serverFloorNumber,
       lightCountOverride: widget.lightCountBuilder?.call(reply),
+      giftTotalDisplayText: widget.giftTotalDisplayTextBuilder?.call(reply),
+      isGiftTotalRefreshing:
+          widget.isGiftTotalRefreshingBuilder?.call(reply) ?? false,
+      onGiftRefreshTap: widget.onGiftRefreshTapBuilder?.call(reply),
+      hiddenQuotePid: widget.hideSourceQuote ? node.reply.pid : null,
       imageHeroScope: 'thread-reply-sheet:${node.reply.pid}:reply:${reply.pid}',
       onLightTap: widget.onLightTapBuilder?.call(reply, persistedLightedPids),
       onUnlightTap: onUnlightTap,

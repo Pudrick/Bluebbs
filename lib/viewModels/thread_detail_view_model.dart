@@ -129,14 +129,16 @@ class ThreadDetailViewModel extends ChangeNotifier {
   }
 
   /// Jumps to a specific page.
-  Future<void> jumpToPage(int page) async {
-    if (page == _currentPage && _state == ThreadDetailState.loaded) {
+  Future<void> jumpToPage(int page, {bool forceRefresh = false}) async {
+    if (!forceRefresh &&
+        page == _currentPage &&
+        _state == ThreadDetailState.loaded) {
       return;
     }
     if (page < 1) page = 1;
 
     _currentPage = page;
-    await _loadPage(page, forceRefresh: false);
+    await _loadPage(page, forceRefresh: forceRefresh);
   }
 
   /// Goes to previous page.

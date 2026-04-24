@@ -24,6 +24,8 @@ class AppSettingsStore {
   static const String _generateJumpLogsKey = 'settings.generate_jump_logs';
   static const String _defaultCollapseLightedRepliesKey =
       'settings.default_collapse_lighted_replies';
+  static const String _hideReplySheetSourceQuoteKey =
+      'settings.hide_reply_sheet_source_quote';
   static const String _autoProbeThreadRecommendStatusKey =
       'settings.auto_probe_thread_recommend_status';
   static const String _autoJumpToLastPageAfterReplySuccessKey =
@@ -97,6 +99,9 @@ class AppSettingsStore {
       defaultCollapseLightedReplies:
           prefs.getBool(_defaultCollapseLightedRepliesKey) ??
           AppSettings.defaults.defaultCollapseLightedReplies,
+      hideReplySheetSourceQuote:
+          prefs.getBool(_hideReplySheetSourceQuoteKey) ??
+          AppSettings.defaults.hideReplySheetSourceQuote,
       autoProbeThreadRecommendStatus:
           prefs.getBool(_autoProbeThreadRecommendStatusKey) ??
           AppSettings.defaults.autoProbeThreadRecommendStatus,
@@ -167,6 +172,10 @@ class AppSettingsStore {
     await prefs.setBool(
       _defaultCollapseLightedRepliesKey,
       settings.defaultCollapseLightedReplies,
+    );
+    await prefs.setBool(
+      _hideReplySheetSourceQuoteKey,
+      settings.hideReplySheetSourceQuote,
     );
     await prefs.setBool(
       _autoProbeThreadRecommendStatusKey,
@@ -251,6 +260,7 @@ class AppSettingsStore {
     await prefs.remove(_replyLocateCoarseProbeStrideKey);
     await prefs.remove(_generateJumpLogsKey);
     await prefs.remove(_defaultCollapseLightedRepliesKey);
+    await prefs.remove(_hideReplySheetSourceQuoteKey);
     await prefs.remove(_autoProbeThreadRecommendStatusKey);
     await prefs.remove(_autoJumpToLastPageAfterReplySuccessKey);
     await prefs.remove(_unreadMessageBadgeRefreshIntervalSecondsKey);

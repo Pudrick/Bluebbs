@@ -29,6 +29,7 @@ class ReplyFloor extends StatelessWidget {
   final bool showActionRow;
   final bool showOverflowAction;
   final String? viewerPuid;
+  final String? hiddenQuotePid;
 
   const ReplyFloor({
     super.key,
@@ -51,6 +52,7 @@ class ReplyFloor extends StatelessWidget {
     this.showActionRow = true,
     this.showOverflowAction = true,
     this.viewerPuid,
+    this.hiddenQuotePid,
     this.giftTotalDisplayText,
     this.isGiftTotalRefreshing = false,
     this.onGiftRefreshTap,
@@ -83,6 +85,7 @@ class ReplyFloor extends StatelessWidget {
       showActionRow: showActionRow,
       showOverflowAction: showOverflowAction,
       isMine: viewerPuid != null && viewerPuid == replyFloor.meta.author.puid,
+      hiddenQuotePid: hiddenQuotePid,
     );
   }
 }
@@ -112,6 +115,7 @@ class _ReplyFloorContent extends StatelessWidget {
   final bool showActionRow;
   final bool showOverflowAction;
   final bool isMine;
+  final String? hiddenQuotePid;
 
   const _ReplyFloorContent({
     required this.content,
@@ -138,6 +142,7 @@ class _ReplyFloorContent extends StatelessWidget {
     required this.showActionRow,
     required this.showOverflowAction,
     required this.isMine,
+    required this.hiddenQuotePid,
   });
 
   @override
@@ -185,11 +190,16 @@ class _ReplyFloorContent extends StatelessWidget {
     final SingleReplyFloor? singleReplyFloor = content is SingleReplyFloor
         ? content as SingleReplyFloor
         : null;
+    final quote = content.quote;
+    final bool showQuote =
+        !isQuote &&
+        quote != null &&
+        (hiddenQuotePid == null || quote.pid != hiddenQuotePid);
 
     final Widget bodyContent = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (!isQuote && content.quote != null) ...[
+        if (showQuote) ...[
           Container(
             width: double.infinity,
             decoration: BoxDecoration(
@@ -204,7 +214,7 @@ class _ReplyFloorContent extends StatelessWidget {
             padding: const EdgeInsets.all(10),
             child: _QuoteWidget(
               quoteWidget: _ReplyFloorContent(
-                content: content.quote!,
+                content: quote,
                 isLightedByViewer: false,
                 isLightingLightAction: false,
                 isQuote: true,
@@ -213,7 +223,7 @@ class _ReplyFloorContent extends StatelessWidget {
                 giftTotalDisplayText: null,
                 isGiftTotalRefreshing: false,
                 onGiftRefreshTap: null,
-                showOpBadge: content.quote!.isOp,
+                showOpBadge: quote.isOp,
                 contentMaxWidth: contentMaxWidth,
                 imageHeroScope: '$resolvedImageHeroScope:quote',
                 cardKeyPrefix: cardKeyPrefix,
@@ -228,6 +238,7 @@ class _ReplyFloorContent extends StatelessWidget {
                 showActionRow: false,
                 showOverflowAction: false,
                 isMine: false,
+                hiddenQuotePid: null,
               ),
             ),
           ),

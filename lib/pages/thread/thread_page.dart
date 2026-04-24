@@ -243,6 +243,7 @@ class _ThreadPageContent extends StatefulWidget {
 class _ThreadPageContentState extends State<_ThreadPageContent> {
   final ScrollController _scrollController = ScrollController();
   final ValueNotifier<int> _replyLightUiVersion = ValueNotifier<int>(0);
+  final ValueNotifier<int> _replyGiftTotalUiVersion = ValueNotifier<int>(0);
   final GlobalKey _repliesStartAnchorKey = GlobalKey();
   final Map<String, bool> _lightStateOverrides = <String, bool>{};
   final Set<String> _lightingReplyPids = <String>{};
@@ -315,7 +316,7 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
       );
     }
 
-    viewModel.jumpToPage(page);
+    viewModel.jumpToPage(page, forceRefresh: page == viewModel.totalPages);
   }
 
   void _scrollToTopIfNeeded() {
@@ -1536,6 +1537,10 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
     _replyLightUiVersion.value += 1;
   }
 
+  void _notifyReplyGiftTotalUiChanged() {
+    _replyGiftTotalUiVersion.value += 1;
+  }
+
   String _effectiveGiftTotalDisplayText(SingleReplyFloor reply) {
     final total = _giftTotalOverrides[reply.pid];
     if (total == null) {
@@ -1560,6 +1565,7 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
     setState(() {
       _refreshingGiftTotalPids.add(reply.pid);
     });
+    _notifyReplyGiftTotalUiChanged();
 
     int? refreshedTotal;
     String? failureMessage;
@@ -1594,6 +1600,7 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
             _giftTotalOverrides[reply.pid] = refreshedTotal!;
           }
         });
+        _notifyReplyGiftTotalUiChanged();
       }
     }
 
@@ -2028,6 +2035,8 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
     required ThreadReportService threadReportService,
     required ReplyLightActionService replyLightActionService,
     required ReplyLightRecordService replyLightRecordService,
+    required ThreadGiftService threadGiftService,
+    required bool hideReplySheetSourceQuote,
     required String? currentActorKey,
     required String? currentUserPuid,
   }) {
@@ -2044,7 +2053,9 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
       threadPage: viewModel.currentPage,
       onlyEuid: viewModel.filterEuid,
       onlyPuid: viewModel.filterPuid,
+      hideSourceQuote: hideReplySheetSourceQuote,
       lightStateChanges: _replyLightUiVersion,
+      giftTotalStateChanges: _replyGiftTotalUiVersion,
       loadPersistedLightedPids: (replyPids) {
         return replyLightRecordService.findThreadLightedPids(
           actorKey: resolvedActorKey,
@@ -2062,6 +2073,21 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
         return _lightingReplyPids.contains(reply.pid);
       },
       lightCountBuilder: _effectiveLightCount,
+      giftTotalDisplayTextBuilder: _effectiveGiftTotalDisplayText,
+      isGiftTotalRefreshingBuilder: (reply) {
+        return _isReplyGiftTotalRefreshing(reply.pid);
+      },
+      onGiftRefreshTapBuilder: (reply) {
+        return () {
+          unawaited(
+            _handleReplyGiftTotalRefreshTap(
+              reply: reply,
+              tid: viewModel.tid,
+              threadGiftService: threadGiftService,
+            ),
+          );
+        };
+      },
       onLightTapBuilder: (reply, persistedLightedPids) {
         return _buildReplyLightTapCallback(
           reply: reply,
@@ -2110,6 +2136,7 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
   void dispose() {
     _scrollController.removeListener(_handleScrollPositionChanged);
     _replyLightUiVersion.dispose();
+    _replyGiftTotalUiVersion.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -2152,6 +2179,10 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
     final defaultCollapseLightedReplies = context
         .select<AppSettingsViewModel, bool>(
           (settings) => settings.settings.defaultCollapseLightedReplies,
+        );
+    final hideReplySheetSourceQuote = context
+        .select<AppSettingsViewModel, bool>(
+          (settings) => settings.settings.hideReplySheetSourceQuote,
         );
     final autoProbeThreadRecommendStatus = context
         .select<AppSettingsViewModel, bool>(
@@ -2553,6 +2584,10 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
                                                   replyLightActionService,
                                               replyLightRecordService:
                                                   replyLightRecordService,
+                                              threadGiftService:
+                                                  threadGiftService,
+                                              hideReplySheetSourceQuote:
+                                                  hideReplySheetSourceQuote,
                                               currentActorKey: currentActorKey,
                                               currentUserPuid: currentUserPuid,
                                             );
@@ -2732,6 +2767,10 @@ class _ThreadPageContentState extends State<_ThreadPageContent> {
                                                           replyLightActionService,
                                                       replyLightRecordService:
                                                           replyLightRecordService,
+                                                      threadGiftService:
+                                                          threadGiftService,
+                                                      hideReplySheetSourceQuote:
+                                                          hideReplySheetSourceQuote,
                                                       currentActorKey:
                                                           currentActorKey,
                                                       currentUserPuid:
