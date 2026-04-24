@@ -23,7 +23,7 @@ import 'package:provider/provider.dart';
 class MessagesPage extends StatefulWidget {
   final MentionTab initialTab;
 
-  const MessagesPage({super.key, this.initialTab = MentionTab.privateMessage});
+  const MessagesPage({super.key, this.initialTab = MentionTab.reply});
 
   @override
   State<MessagesPage> createState() => _MessagesPageState();

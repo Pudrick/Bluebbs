@@ -272,11 +272,11 @@ class AppRoutes {
       'reply' => MentionTab.reply,
       'light' => MentionTab.light,
       'private' => MentionTab.privateMessage,
-      _ => MentionTab.privateMessage,
+      _ => MentionTab.reply,
     };
   }
 
-  static String messagesLocation({MentionTab tab = MentionTab.privateMessage}) {
+  static String messagesLocation({MentionTab tab = MentionTab.reply}) {
     return Uri(
       path: messagesPath,
       queryParameters: _messagesQueryParameters(tab),
@@ -365,7 +365,7 @@ class AppRoutes {
   }
 
   static Map<String, String>? _messagesQueryParameters(MentionTab tab) {
-    if (tab == MentionTab.privateMessage) {
+    if (tab == MentionTab.reply) {
       return null;
     }
 

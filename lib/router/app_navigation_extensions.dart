@@ -254,7 +254,7 @@ extension AppNavigationExtensions on BuildContext {
     return pushMessages(tab: tab);
   }
 
-  Future<T?> pushMessages<T>({MentionTab tab = MentionTab.privateMessage}) {
+  Future<T?> pushMessages<T>({MentionTab tab = MentionTab.reply}) {
     final router = maybeGoRouter;
     if (router == null) {
       return Future<T?>.value(null);
@@ -267,7 +267,7 @@ extension AppNavigationExtensions on BuildContext {
     replaceMessages(tab: tab);
   }
 
-  void replaceMessages({MentionTab tab = MentionTab.privateMessage}) {
+  void replaceMessages({MentionTab tab = MentionTab.reply}) {
     final router = maybeGoRouter;
     if (router == null) {
       return;
@@ -276,7 +276,7 @@ extension AppNavigationExtensions on BuildContext {
     router.replace(AppRoutes.messagesLocation(tab: tab));
   }
 
-  void popOrGoMessages({MentionTab tab = MentionTab.privateMessage}) {
+  void popOrGoMessages({MentionTab tab = MentionTab.reply}) {
     final router = maybeGoRouter;
     if (router == null) {
       Navigator.maybePop(this);

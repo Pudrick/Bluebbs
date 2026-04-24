@@ -336,7 +336,9 @@ class _PrivateMessageDetailWidgetState
                       isSystem: viewModel.isSystem,
                       unread: viewModel.unread,
                       isBanned: viewModel.isBanned,
-                      onBackPressed: () => context.popOrGoMessages(),
+                      onBackPressed: () => context.popOrGoMessages(
+                        tab: MentionTab.privateMessage,
+                      ),
                     ),
                   ),
                 ),
