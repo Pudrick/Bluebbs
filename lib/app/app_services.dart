@@ -7,6 +7,7 @@ import 'package:bluefish/services/composer/vote_crop_temp_file_service.dart';
 import 'package:bluefish/services/media/media_save_service.dart';
 import 'package:bluefish/services/message/message_follower_list_service.dart';
 import 'package:bluefish/services/message/unread_message_schema_service.dart';
+import 'package:bluefish/services/mention/mention_comment_service.dart';
 import 'package:bluefish/services/mention/mention_light_service.dart';
 import 'package:bluefish/services/mention/mention_reply_service.dart';
 import 'package:bluefish/services/private_message/private_message_detail_service.dart';
@@ -49,6 +50,7 @@ class AppServices {
   final PrivateMessageListService privateMessageListService;
   final PrivateMessageDetailService privateMessageDetailService;
   final MentionReplyService mentionReplyService;
+  final MentionCommentService mentionCommentService;
   final MentionLightService mentionLightService;
   final VoteService voteService;
   final MediaSaveService mediaSaveService;
@@ -76,6 +78,7 @@ class AppServices {
     required this.privateMessageListService,
     required this.privateMessageDetailService,
     required this.mentionReplyService,
+    required this.mentionCommentService,
     required this.mentionLightService,
     required this.voteService,
     required this.mediaSaveService,
@@ -149,6 +152,7 @@ class AppServices {
         client: httpClient,
       ),
       mentionReplyService: MentionReplyService(client: httpClient),
+      mentionCommentService: MentionCommentService(client: httpClient),
       mentionLightService: MentionLightService(client: httpClient),
       voteService: VoteService(client: httpClient),
       mediaSaveService: MediaSaveService(client: httpClient),

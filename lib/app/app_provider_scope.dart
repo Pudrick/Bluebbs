@@ -12,6 +12,7 @@ import 'package:bluefish/services/composer/emotion_config_file_service.dart';
 import 'package:bluefish/services/media/media_save_service.dart';
 import 'package:bluefish/services/message/message_follower_list_service.dart';
 import 'package:bluefish/services/message/unread_message_schema_service.dart';
+import 'package:bluefish/services/mention/mention_comment_service.dart';
 import 'package:bluefish/services/mention/mention_light_service.dart';
 import 'package:bluefish/services/mention/mention_reply_service.dart';
 import 'package:bluefish/services/private_message/private_message_detail_service.dart';
@@ -113,6 +114,9 @@ class AppProviderScope extends StatelessWidget {
         ),
         Provider<MentionReplyService>.value(
           value: appServices.mentionReplyService,
+        ),
+        Provider<MentionCommentService>.value(
+          value: appServices.mentionCommentService,
         ),
         Provider<MentionLightService>.value(
           value: appServices.mentionLightService,

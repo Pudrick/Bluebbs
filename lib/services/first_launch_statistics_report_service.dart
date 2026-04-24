@@ -2,10 +2,14 @@ import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+typedef FirstLaunchStatisticsConsentRequester = Future<bool?> Function();
+
 class FirstLaunchStatisticsReportService {
   static final Uri _reportUri = Uri.parse(
     'https://blue-fish.win/api/statistics/first-launch',
   );
+  static const String _reportDecisionRecordedKey =
+      'app.first_launch_statistics_report_decision_recorded';
   static const String _reportSentKey =
       'app.first_launch_statistics_report_sent';
 
@@ -21,10 +25,22 @@ class FirstLaunchStatisticsReportService {
        _preferencesLoader = preferencesLoader ?? SharedPreferences.getInstance,
        _packageInfoLoader = packageInfoLoader ?? PackageInfo.fromPlatform;
 
-  Future<void> reportCurrentVersionIfNeeded() async {
+  Future<void> requestConsentAndReportCurrentVersionIfNeeded({
+    required FirstLaunchStatisticsConsentRequester requestConsent,
+  }) async {
     try {
       final prefs = await _preferencesLoader();
-      if (prefs.getBool(_reportSentKey) ?? false) {
+      if (_hasRecordedDecision(prefs)) {
+        return;
+      }
+
+      final consentGranted = await requestConsent();
+      if (consentGranted == null) {
+        return;
+      }
+
+      await prefs.setBool(_reportDecisionRecordedKey, true);
+      if (!consentGranted) {
         return;
       }
 
@@ -69,5 +85,10 @@ class FirstLaunchStatisticsReportService {
       return version;
     }
     return '$version+$buildNumber';
+  }
+
+  static bool _hasRecordedDecision(SharedPreferences prefs) {
+    return (prefs.getBool(_reportDecisionRecordedKey) ?? false) ||
+        (prefs.getBool(_reportSentKey) ?? false);
   }
 }

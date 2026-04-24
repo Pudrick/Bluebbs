@@ -9,7 +9,7 @@ enum UnreadMessageBadgeKind {
   String get label => switch (this) {
     UnreadMessageBadgeKind.light => '点亮/推荐',
     UnreadMessageBadgeKind.follow => '新增关注',
-    UnreadMessageBadgeKind.reply => '新回复',
+    UnreadMessageBadgeKind.reply => '提到我的',
     UnreadMessageBadgeKind.privateMessage => '私信',
   };
 }

@@ -7,11 +7,14 @@ import 'package:bluefish/models/private_message/private_message_list.dart';
 import 'package:bluefish/pages/message/mention_list_page_base.dart';
 import 'package:bluefish/router/app_routes.dart';
 import 'package:bluefish/router/reply_jump_controller.dart';
+import 'package:bluefish/services/mention/mention_comment_service.dart';
 import 'package:bluefish/services/mention/mention_light_service.dart';
 import 'package:bluefish/services/mention/mention_reply_service.dart';
 import 'package:bluefish/services/private_message/private_message_list_service.dart';
+import 'package:bluefish/viewModels/mention_comment_view_model.dart';
 import 'package:bluefish/viewModels/mention_light_view_model.dart';
 import 'package:bluefish/viewModels/mention_reply_view_model.dart';
+import 'package:bluefish/viewModels/mention_view_model.dart';
 import 'package:bluefish/viewModels/private_message_list_view_model.dart';
 import 'package:bluefish/viewModels/unread_message_badge_view_model.dart';
 import 'package:bluefish/widgets/mention/mention_light_widget.dart';
@@ -32,6 +35,7 @@ class MessagesPage extends StatefulWidget {
 class _MessagesPageState extends State<MessagesPage>
     with SingleTickerProviderStateMixin {
   late final MentionReplyViewModel _replyViewModel;
+  late final MentionCommentViewModel _commentViewModel;
   late final MentionLightViewModel _lightViewModel;
   late final PrivateMessageListViewModel _privateMessageViewModel;
   late final TabController _tabController;
@@ -40,16 +44,19 @@ class _MessagesPageState extends State<MessagesPage>
   late MentionTab _currentTab;
 
   bool _didInitReply = false;
+  bool _didInitComment = false;
   bool _didInitLight = false;
   bool _didInitPrivateMessage = false;
   String? _lastSyncedLocation;
   final ReplyJumpController _replyJumpController = ReplyJumpController();
   int _lastReplySyncRequestCount = 0;
+  int _lastCommentSyncRequestCount = 0;
   int _lastLightSyncRequestCount = 0;
   int _lastPrivateSyncRequestCount = 0;
   late bool _lastPrivateMessageLoggedInState;
 
   int get _replyUnreadCount => _replyViewModel.newList.length;
+  int get _commentUnreadCount => _commentViewModel.newList.length;
   int get _lightUnreadCount => _lightViewModel.newList.length;
   int get _privateUnreadCount => _privateMessageViewModel.messagePeeks
       .where((messagePeek) => messagePeek.isUnread)
@@ -67,6 +74,9 @@ class _MessagesPageState extends State<MessagesPage>
     _replyViewModel = MentionReplyViewModel(
       context.read<MentionReplyService>(),
     );
+    _commentViewModel = MentionCommentViewModel(
+      context.read<MentionCommentService>(),
+    );
     _lightViewModel = MentionLightViewModel(
       context.read<MentionLightService>(),
     );
@@ -80,6 +90,7 @@ class _MessagesPageState extends State<MessagesPage>
       initialIndex: widget.initialTab.index,
     );
     _replyViewModel.addListener(_handleReplyUnreadCountChanged);
+    _commentViewModel.addListener(_handleCommentUnreadCountChanged);
     _lightViewModel.addListener(_handleLightUnreadCountChanged);
     _privateMessageViewModel.addListener(_handlePrivateUnreadCountChanged);
     _ensureTabInitialized(_currentTab);
@@ -123,11 +134,13 @@ class _MessagesPageState extends State<MessagesPage>
   @override
   void dispose() {
     _replyViewModel.removeListener(_handleReplyUnreadCountChanged);
+    _commentViewModel.removeListener(_handleCommentUnreadCountChanged);
     _lightViewModel.removeListener(_handleLightUnreadCountChanged);
     _privateMessageViewModel.removeListener(_handlePrivateUnreadCountChanged);
     _replyJumpController.dispose();
     _tabController.dispose();
     _replyViewModel.dispose();
+    _commentViewModel.dispose();
     _lightViewModel.dispose();
     _privateMessageViewModel.dispose();
     super.dispose();
@@ -143,6 +156,15 @@ class _MessagesPageState extends State<MessagesPage>
     _unreadMessageBadgeViewModel?.syncCountsFromMessagesPage(
       replyCount: _replyUnreadCount,
     );
+  }
+
+  void _handleCommentUnreadCountChanged() {
+    final requestCount = _commentViewModel.successfulRequestCount;
+    if (requestCount == _lastCommentSyncRequestCount) {
+      return;
+    }
+
+    _lastCommentSyncRequestCount = requestCount;
   }
 
   void _handleLightUnreadCountChanged() {
@@ -196,6 +218,13 @@ class _MessagesPageState extends State<MessagesPage>
         _didInitReply = true;
         unawaited(_replyViewModel.init());
         return;
+      case MentionTab.comment:
+        if (_didInitComment) {
+          return;
+        }
+        _didInitComment = true;
+        unawaited(_commentViewModel.init());
+        return;
       case MentionTab.light:
         if (_didInitLight) {
           return;
@@ -241,7 +270,8 @@ class _MessagesPageState extends State<MessagesPage>
 
   String _buildSubtitle() {
     return switch (_currentTab) {
-      MentionTab.reply => '回复的点击跳转已经尽力了（）',
+      MentionTab.reply => '看看谁在帖子里提到了你。',
+      MentionTab.comment => '查看别人对你回复内容的评论。',
       MentionTab.light => '看看是不是裂天又来送祝福了',
       MentionTab.privateMessage => '查看最近私信会话，也可以切换到未读优先处理。',
     };
@@ -256,6 +286,10 @@ class _MessagesPageState extends State<MessagesPage>
   }
 
   Future<void> _handleMentionReplyTap(MentionReply reply) {
+    return _replyJumpController.open(context, tid: reply.tid, pid: reply.pid);
+  }
+
+  Future<void> _handleMentionCommentTap(MentionReply reply) {
     return _replyJumpController.open(context, tid: reply.tid, pid: reply.pid);
   }
 
@@ -279,6 +313,7 @@ class _MessagesPageState extends State<MessagesPage>
         child: AnimatedBuilder(
           animation: Listenable.merge(<Listenable>[
             _replyViewModel,
+            _commentViewModel,
             _lightViewModel,
             _privateMessageViewModel,
           ]),
@@ -290,6 +325,7 @@ class _MessagesPageState extends State<MessagesPage>
                   controller: _tabController,
                   onTap: _setCurrentTab,
                   replyUnreadCount: _replyUnreadCount,
+                  commentUnreadCount: _commentUnreadCount,
                   lightUnreadCount: _lightUnreadCount,
                   privateUnreadCount: _privateUnreadCount,
                 ),
@@ -301,6 +337,12 @@ class _MessagesPageState extends State<MessagesPage>
                         viewModel: _replyViewModel,
                         onOpenReply: (reply) {
                           unawaited(_handleMentionReplyTap(reply));
+                        },
+                      ),
+                      _ReplyMessagesTab(
+                        viewModel: _commentViewModel,
+                        onOpenReply: (reply) {
+                          unawaited(_handleMentionCommentTap(reply));
                         },
                       ),
                       _LightMessagesTab(
@@ -360,6 +402,7 @@ class _MessagesTabBar extends StatelessWidget {
   final TabController controller;
   final ValueChanged<MentionTab> onTap;
   final int replyUnreadCount;
+  final int commentUnreadCount;
   final int lightUnreadCount;
   final int privateUnreadCount;
 
@@ -367,6 +410,7 @@ class _MessagesTabBar extends StatelessWidget {
     required this.controller,
     required this.onTap,
     required this.replyUnreadCount,
+    required this.commentUnreadCount,
     required this.lightUnreadCount,
     required this.privateUnreadCount,
   });
@@ -381,6 +425,7 @@ class _MessagesTabBar extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
         child: TabBar.secondary(
           controller: controller,
+          isScrollable: true,
           onTap: (index) => onTap(MentionTab.values[index]),
           labelColor: colorScheme.onPrimaryContainer,
           unselectedLabelColor: colorScheme.onSurfaceVariant,
@@ -402,9 +447,19 @@ class _MessagesTabBar extends StatelessWidget {
               height: 46,
               child: _MessagesTabLabel(
                 badgeKeySuffix: 'reply',
-                icon: Icons.reply_rounded,
-                label: '回复',
+                icon: Icons.alternate_email_rounded,
+                label: '提到我的',
                 unreadCount: replyUnreadCount,
+                badgeTone: _MessagesTabBadgeTone.alert,
+              ),
+            ),
+            Tab(
+              height: 46,
+              child: _MessagesTabLabel(
+                badgeKeySuffix: 'comment',
+                icon: Icons.chat_bubble_outline_rounded,
+                label: '评论',
+                unreadCount: commentUnreadCount,
                 badgeTone: _MessagesTabBadgeTone.alert,
               ),
             ),
@@ -516,15 +571,16 @@ class _MessagesTabBadge extends StatelessWidget {
   }
 }
 
-class _ReplyMessagesTab extends StatelessWidget {
-  final MentionReplyViewModel viewModel;
+class _ReplyMessagesTab<VM extends MentionViewModel<MentionReply>>
+    extends StatelessWidget {
+  final VM viewModel;
   final ValueChanged<MentionReply> onOpenReply;
 
   const _ReplyMessagesTab({required this.viewModel, required this.onOpenReply});
 
   @override
   Widget build(BuildContext context) {
-    return MentionListSection<MentionReply, MentionReplyViewModel>(
+    return MentionListSection<MentionReply, VM>(
       viewModel: viewModel,
       bottomInset: 16,
       buildListSliver: (context, viewModel) => MentionReplyListWidget(

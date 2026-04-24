@@ -360,8 +360,8 @@ class SettingsPage extends StatelessWidget {
                     const Divider(height: 1),
                     _SettingsSwitchTile(
                       key: const ValueKey('settings-message-badge-reply'),
-                      leading: const Icon(Icons.reply_rounded),
-                      title: const Text('新回复'),
+                      leading: const Icon(Icons.alternate_email_rounded),
+                      title: const Text('提到我的'),
                       subtitle: const Text('红点提示。'),
                       value: settings.showReplyUnreadBadge,
                       onChanged: settingsViewModel.updateShowReplyUnreadBadge,

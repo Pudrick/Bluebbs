@@ -2,11 +2,13 @@ import 'package:bluefish/models/author_identity.dart';
 
 enum MentionTab {
   reply,
+  comment,
   light,
   privateMessage;
 
   static MentionTab fromQueryValue(String? value) {
     return switch (value?.trim()) {
+      'comment' => MentionTab.comment,
       'light' => MentionTab.light,
       'private' => MentionTab.privateMessage,
       _ => MentionTab.reply,
@@ -15,6 +17,7 @@ enum MentionTab {
 
   String get queryValue => switch (this) {
     MentionTab.reply => 'reply',
+    MentionTab.comment => 'comment',
     MentionTab.light => 'light',
     MentionTab.privateMessage => 'private',
   };
@@ -270,6 +273,7 @@ class AppRoutes {
   static MentionTab parseMessagesTab(String? rawValue) {
     return switch (rawValue?.trim()) {
       'reply' => MentionTab.reply,
+      'comment' => MentionTab.comment,
       'light' => MentionTab.light,
       'private' => MentionTab.privateMessage,
       _ => MentionTab.reply,

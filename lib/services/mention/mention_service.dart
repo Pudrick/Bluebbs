@@ -7,6 +7,7 @@ class MentionService<T> {
   final String apiPath;
   final T Function(Map<String, dynamic>) fromJson;
   final Map<String, String> defaultQueryParameters;
+  final String _baseUrl;
   final http.Client _client;
 
   MentionService({
@@ -14,9 +15,10 @@ class MentionService<T> {
     required this.fromJson,
     required http.Client client,
     this.defaultQueryParameters = const {},
-  }) : _client = client;
-
-  String get _baseUrl => "https://bbs.hupu.com/pcmapi/pc/space/v1/$apiPath";
+    String? baseUrl,
+  }) : _baseUrl =
+           baseUrl ?? "https://bbs.hupu.com/pcmapi/pc/space/v1/$apiPath",
+       _client = client;
 
   Future<({List<T> newList, List<T> oldList, String pageStr, bool hasNextPage})>
   getList({String? currentPageStr}) async {

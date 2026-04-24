@@ -20,10 +20,10 @@ import 'package:bluefish/widgets/navigation/main_shell.dart';
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
-GoRouter buildAppRouter() {
-  final rootNavigatorKey = GlobalKey<NavigatorState>(
-    debugLabel: 'rootNavigator',
-  );
+GoRouter buildAppRouter({GlobalKey<NavigatorState>? rootNavigatorKey}) {
+  final resolvedRootNavigatorKey =
+      rootNavigatorKey ??
+      GlobalKey<NavigatorState>(debugLabel: 'rootNavigator');
   final threadListNavigatorKey = GlobalKey<NavigatorState>(
     debugLabel: 'threadListBranchNavigator',
   );
@@ -35,7 +35,7 @@ GoRouter buildAppRouter() {
   );
 
   return GoRouter(
-    navigatorKey: rootNavigatorKey,
+    navigatorKey: resolvedRootNavigatorKey,
     errorBuilder: (context, state) => RouteErrorPage(
       message: '当前页面无法打开，请稍后再试。',
       details: state.error?.toString(),
@@ -72,7 +72,7 @@ GoRouter buildAppRouter() {
                 ),
                 routes: [
                   buildPrivateMessageDetailRoute(
-                    parentNavigatorKey: rootNavigatorKey,
+                    parentNavigatorKey: resolvedRootNavigatorKey,
                   ),
                 ],
               ),

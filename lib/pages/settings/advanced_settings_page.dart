@@ -925,7 +925,7 @@ class _EmotionConfigFileActionDialog extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '请选择一个本地 JSON 文件，格式可参考 ${ComposerEmotionCatalogController.defaultAssetPath}。如需停用自定义配置，也可以直接恢复到内置表情配置。',
+                '请选择一个本地 JSON 文件。如需停用自定义配置，也可以直接恢复到内置表情配置。',
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
             ],
