@@ -224,53 +224,48 @@ class _DestinationSelector extends StatelessWidget {
           color: colorScheme.onSurfaceVariant,
           height: 1.45,
         );
-        final cards = [
-          Expanded(
-            child: _DestinationOptionCard(
-              key: const ValueKey('thread_publish_destination_main'),
-              label: '主版',
-              description: _DestinationOptionDescription(
-                textStyle: descriptionTextStyle,
-                primaryText: '发布到主版。',
-                reserveTheaterExplanationSpace: true,
-              ),
-              icon: const Icon(Icons.dashboard_outlined),
-              isSelected:
-                  selectedDestination == ThreadPublishDestination.mainBoard,
-              onTap: () {
-                onDestinationSelected(ThreadPublishDestination.mainBoard);
-              },
-            ),
+        final mainCard = _DestinationOptionCard(
+          key: const ValueKey('thread_publish_destination_main'),
+          label: '主版',
+          anchorContentToBottom: useHorizontalLayout,
+          icon: const Icon(Icons.dashboard_outlined),
+          isSelected: selectedDestination == ThreadPublishDestination.mainBoard,
+          onTap: () {
+            onDestinationSelected(ThreadPublishDestination.mainBoard);
+          },
+        );
+        final theaterCard = _DestinationOptionCard(
+          key: const ValueKey('thread_publish_destination_theater'),
+          label: '剧场',
+          description: _DestinationOptionDescription(
+            textStyle: descriptionTextStyle,
+            primaryText: '通常是崩崩崩无关内容。',
+            showTheaterExplanation: true,
           ),
-          const SizedBox(width: 16, height: 16),
-          Expanded(
-            child: _DestinationOptionCard(
-              key: const ValueKey('thread_publish_destination_theater'),
-              label: '剧场',
-              description: _DestinationOptionDescription(
-                textStyle: descriptionTextStyle,
-                primaryText: '发布到剧场，通常是崩崩崩无关内容。',
-                showTheaterExplanation: true,
-              ),
-              icon: const ImageIcon(AssetImage('assets/puppet.png')),
-              isSelected:
-                  selectedDestination == ThreadPublishDestination.theater,
-              onTap: () {
-                onDestinationSelected(ThreadPublishDestination.theater);
-              },
-            ),
-          ),
-        ];
+          anchorContentToBottom: useHorizontalLayout,
+          icon: const ImageIcon(AssetImage('assets/puppet.png')),
+          isSelected: selectedDestination == ThreadPublishDestination.theater,
+          onTap: () {
+            onDestinationSelected(ThreadPublishDestination.theater);
+          },
+        );
 
         return useHorizontalLayout
-            ? IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: cards,
-                ),
+            ? Row(
+                children: [
+                  Expanded(child: mainCard),
+                  const SizedBox(width: 16),
+                  Expanded(child: theaterCard),
+                ],
               )
-            : Column(
-                children: [cards[0], const SizedBox(height: 16), cards[2]],
+            : SingleChildScrollView(
+                child: Column(
+                  children: [
+                    SizedBox(width: double.infinity, child: mainCard),
+                    const SizedBox(height: 16),
+                    SizedBox(width: double.infinity, child: theaterCard),
+                  ],
+                ),
               );
       },
     );
@@ -280,7 +275,8 @@ class _DestinationSelector extends StatelessWidget {
 class _DestinationOptionCard extends StatelessWidget {
   final Key? tapTargetKey;
   final String label;
-  final Widget description;
+  final Widget? description;
+  final bool anchorContentToBottom;
   final Widget icon;
   final bool isSelected;
   final VoidCallback onTap;
@@ -288,7 +284,8 @@ class _DestinationOptionCard extends StatelessWidget {
   const _DestinationOptionCard({
     Key? key,
     required this.label,
-    required this.description,
+    this.description,
+    required this.anchorContentToBottom,
     required this.icon,
     required this.isSelected,
     required this.onTap,
@@ -380,7 +377,10 @@ class _DestinationOptionCard extends StatelessWidget {
                       ),
                     ],
                   ),
-                  const Spacer(),
+                  if (anchorContentToBottom)
+                    const Spacer()
+                  else
+                    const SizedBox(height: 20),
                   Text(
                     label,
                     style: textTheme.displaySmall?.copyWith(
@@ -388,8 +388,10 @@ class _DestinationOptionCard extends StatelessWidget {
                       fontWeight: FontWeight.w800,
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  description,
+                  if (description != null) ...[
+                    const SizedBox(height: 12),
+                    description!,
+                  ],
                 ],
               ),
             ),
@@ -404,13 +406,11 @@ class _DestinationOptionDescription extends StatelessWidget {
   final TextStyle? textStyle;
   final String primaryText;
   final bool showTheaterExplanation;
-  final bool reserveTheaterExplanationSpace;
 
   const _DestinationOptionDescription({
     required this.textStyle,
     required this.primaryText,
     this.showTheaterExplanation = false,
-    this.reserveTheaterExplanationSpace = false,
   });
 
   @override
@@ -450,10 +450,6 @@ class _DestinationOptionDescription extends StatelessWidget {
           Text(_theaterHomepageExplanationSuffix, style: effectiveTextStyle),
         ],
       );
-    } else if (reserveTheaterExplanationSpace) {
-      secondaryLine = SizedBox(
-        height: _measureSingleLineHeight(context, effectiveTextStyle),
-      );
     }
 
     return DefaultTextStyle(
@@ -470,15 +466,6 @@ class _DestinationOptionDescription extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  double _measureSingleLineHeight(BuildContext context, TextStyle style) {
-    final textPainter = TextPainter(
-      text: TextSpan(text: ' ', style: style),
-      textDirection: Directionality.of(context),
-      maxLines: 1,
-    )..layout();
-    return textPainter.height;
   }
 }
 

@@ -556,7 +556,7 @@ class _VoteComposePanelState extends State<VoteComposePanel> {
             onChanged: _updateTitle,
             decoration: InputDecoration(
               labelText: '投票标题',
-              hintText: '例如：今天谁发挥更好？',
+              hintText: '输入投票标题',
               filled: true,
               fillColor: colorScheme.surface,
               border: OutlineInputBorder(

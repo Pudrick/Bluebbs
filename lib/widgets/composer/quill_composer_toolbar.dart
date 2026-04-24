@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart' as quill;
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../models/composer/composer_emotion_catalog.dart';
 import '../../models/composer/quill_embed_models.dart';
@@ -17,6 +18,8 @@ const quill.QuillSimpleToolbarButtonOptions _toolbarButtonOptions =
 const double _toolbarButtonSpacing = 4;
 const Duration _toolbarAnimationDuration = Duration(milliseconds: 220);
 const Curve _toolbarAnimationCurve = Curves.easeOutCubic;
+const String _unsupportedFormatWarningDismissedPreferenceKey =
+    'composer.unsupported_format_warning_dismissed';
 
 class QuillComposerToolbar extends StatefulWidget {
   final quill.QuillController controller;
@@ -46,6 +49,8 @@ class QuillComposerToolbar extends StatefulWidget {
 
 class _QuillComposerToolbarState extends State<QuillComposerToolbar> {
   bool _isExpanded = false;
+  bool _hasShownUnsupportedFormatWarning = false;
+  bool _isShowingUnsupportedFormatWarning = false;
   ComposerEmotionCatalogController? _fallbackEmotionCatalogController;
 
   Future<void> _openColorPicker(
@@ -61,9 +66,92 @@ class _QuillComposerToolbarState extends State<QuillComposerToolbar> {
   }
 
   void _toggleExpanded() {
+    final nextIsExpanded = !_isExpanded;
     setState(() {
-      _isExpanded = !_isExpanded;
+      _isExpanded = nextIsExpanded;
     });
+
+    if (nextIsExpanded) {
+      unawaited(_showUnsupportedFormatWarningIfNeeded());
+    }
+  }
+
+  Future<void> _showUnsupportedFormatWarningIfNeeded() async {
+    if (_hasShownUnsupportedFormatWarning ||
+        _isShowingUnsupportedFormatWarning) {
+      return;
+    }
+
+    final prefs = await SharedPreferences.getInstance();
+    final hasDismissed =
+        prefs.getBool(_unsupportedFormatWarningDismissedPreferenceKey) ?? false;
+    if (hasDismissed || !mounted || !_isExpanded) {
+      return;
+    }
+
+    _hasShownUnsupportedFormatWarning = true;
+    _isShowingUnsupportedFormatWarning = true;
+    final doNotShowAgain = await _showUnsupportedFormatWarningDialog();
+    _isShowingUnsupportedFormatWarning = false;
+
+    if (doNotShowAgain) {
+      await prefs.setBool(
+        _unsupportedFormatWarningDismissedPreferenceKey,
+        true,
+      );
+    }
+  }
+
+  Future<bool> _showUnsupportedFormatWarningDialog() async {
+    var doNotShowAgain = false;
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              key: const ValueKey('composer_unsupported_format_warning_dialog'),
+              title: const Text('非兼容格式提示'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('这类格式在官方客户端及网页端可能无法正常显示'),
+                  const SizedBox(height: 8),
+                  CheckboxListTile(
+                    key: const ValueKey(
+                      'composer_unsupported_format_warning_do_not_show',
+                    ),
+                    value: doNotShowAgain,
+                    onChanged: (value) {
+                      setDialogState(() {
+                        doNotShowAgain = value ?? false;
+                      });
+                    },
+                    controlAffinity: ListTileControlAffinity.leading,
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('不再显示'),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  key: const ValueKey(
+                    'composer_unsupported_format_warning_confirm_button',
+                  ),
+                  onPressed: () {
+                    Navigator.of(dialogContext).pop(doNotShowAgain);
+                  },
+                  child: const Text('知道了'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    return result ?? false;
   }
 
   VoidCallback _wrapBlockEmbedInsertionForPlatform(VoidCallback action) {
