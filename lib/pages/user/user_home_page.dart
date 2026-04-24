@@ -1,7 +1,8 @@
-import 'package:bluefish/models/author_identity.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:bluefish/auth/current_user_identity_controller.dart';
+import 'package:bluefish/models/author_identity.dart';
 import 'package:bluefish/models/user_home/user_home.dart';
 import 'package:bluefish/models/user_home/user_home_reply.dart';
 import 'package:bluefish/router/app_routes.dart';
@@ -122,6 +123,10 @@ class _UserHomePageViewState extends State<UserHomePageView> {
   Widget build(BuildContext context) {
     final viewModel = context.watch<UserHomeViewModel>();
     final colorScheme = Theme.of(context).colorScheme;
+    final currentUserPuid = context
+        .select<CurrentUserIdentityController, String?>(
+          (identity) => identity.currentUserPuid,
+        );
 
     if (viewModel.data == null) {
       return FullscreenFeedbackScaffold(
@@ -169,6 +174,7 @@ class _UserHomePageViewState extends State<UserHomePageView> {
                 isLoading: viewModel.isLoadingThreads,
                 isLastPage: viewModel.isLastThreadPage,
                 enableTitleBlurMask: true,
+                currentUserPuid: currentUserPuid,
               ),
               DisplayStatus.replies => UserHomeReplyListWidget(
                 replyList: data.replies,
@@ -183,6 +189,7 @@ class _UserHomePageViewState extends State<UserHomePageView> {
                 isLoading: viewModel.isLoadingRecommends,
                 isLastPage: viewModel.isLastRecommendPage,
                 enableTitleBlurMask: false,
+                currentUserPuid: currentUserPuid,
               ),
             },
           ],

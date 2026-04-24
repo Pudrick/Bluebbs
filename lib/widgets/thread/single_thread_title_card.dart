@@ -6,12 +6,14 @@ class SingleThreadTitleCard extends StatelessWidget {
   final SingleThreadTitle threadTitle;
   final VoidCallback? onTap;
   final bool showEssenceBadge;
+  final String? currentUserPuid;
 
   const SingleThreadTitleCard({
     super.key,
     required this.threadTitle,
     this.onTap,
     this.showEssenceBadge = false,
+    this.currentUserPuid,
   });
 
   @override
@@ -20,25 +22,30 @@ class SingleThreadTitleCard extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final leadingBadges = _buildLeadingTitleBadges(colorScheme);
     final badges = _buildStatusBadges(colorScheme);
+    final shouldApplyTitleMask = !_isCurrentUserThread(
+      currentUserPuid,
+      threadTitle.puid,
+    );
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       clipBehavior: Clip.antiAlias,
       elevation: 0,
       color: colorScheme.surfaceContainerHigh,
-      child: ThreadTitleBlurMask(
-        title: threadTitle.title,
-        height: 92,
-        child: InkWell(
-          onTap: onTap,
-          splashColor: colorScheme.primary.withValues(alpha: 0.08),
-          highlightColor: colorScheme.primary.withValues(alpha: 0.04),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+      child: InkWell(
+        onTap: onTap,
+        splashColor: colorScheme.primary.withValues(alpha: 0.08),
+        highlightColor: colorScheme.primary.withValues(alpha: 0.04),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ThreadTitleBlurMask(
+                title: threadTitle.title,
+                enabled: shouldApplyTitleMask,
+                borderRadius: BorderRadius.circular(8),
+                child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (threadTitle.isPinned == true) ...[
@@ -80,51 +87,60 @@ class SingleThreadTitleCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                if (badges.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  Wrap(spacing: 8, runSpacing: 8, children: badges),
-                  const SizedBox(height: 16),
-                ] else
-                  const SizedBox(height: 16),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Wrap(
-                        spacing: 12,
-                        runSpacing: 8,
-                        children: [
-                          _ThreadInfoItem(
-                            icon: Icons.thumb_up_outlined,
-                            text: '${threadTitle.recommends}推荐',
-                          ),
-                          _ThreadInfoItem(
-                            icon: Icons.chat_bubble_outline_rounded,
-                            text: '${threadTitle.repliesNum}回复',
-                          ),
-                        ],
-                      ),
+              ),
+              if (badges.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Wrap(spacing: 8, runSpacing: 8, children: badges),
+                const SizedBox(height: 16),
+              ] else
+                const SizedBox(height: 16),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Wrap(
+                      spacing: 12,
+                      runSpacing: 8,
+                      children: [
+                        _ThreadInfoItem(
+                          icon: Icons.thumb_up_outlined,
+                          text: '${threadTitle.recommends}推荐',
+                        ),
+                        _ThreadInfoItem(
+                          icon: Icons.chat_bubble_outline_rounded,
+                          text: '${threadTitle.repliesNum}回复',
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 12),
-                    _ThreadInfoItem(
-                      icon: Icons.schedule_outlined,
-                      text: threadTitle.time,
-                      maxWidth: 150,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                _ThreadInfoItem(
-                  icon: Icons.account_circle_outlined,
-                  text: threadTitle.authorName,
-                  expandText: true,
-                ),
-              ],
-            ),
+                  ),
+                  const SizedBox(width: 12),
+                  _ThreadInfoItem(
+                    icon: Icons.schedule_outlined,
+                    text: threadTitle.time,
+                    maxWidth: 150,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              _ThreadInfoItem(
+                icon: Icons.account_circle_outlined,
+                text: threadTitle.authorName,
+                expandText: true,
+              ),
+            ],
           ),
         ),
       ),
     );
+  }
+
+  bool _isCurrentUserThread(String? currentUserPuid, int threadAuthorPuid) {
+    final normalizedPuid = currentUserPuid?.trim();
+    if (normalizedPuid == null || normalizedPuid.isEmpty) {
+      return false;
+    }
+
+    return normalizedPuid == '$threadAuthorPuid';
   }
 
   List<Widget> _buildLeadingTitleBadges(ColorScheme colorScheme) {

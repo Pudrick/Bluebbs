@@ -1,3 +1,4 @@
+import 'package:bluefish/auth/current_user_identity_controller.dart';
 import 'package:bluefish/models/thread/thread_list.dart';
 import 'package:bluefish/router/app_routes.dart';
 import 'package:bluefish/viewModels/thread_list_view_model.dart';
@@ -119,6 +120,10 @@ class _TitleListPageBodyState extends State<TitleListPageBody> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final currentUserPuid = context
+        .select<CurrentUserIdentityController, String?>(
+          (identity) => identity.currentUserPuid,
+        );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -218,8 +223,10 @@ class _TitleListPageBodyState extends State<TitleListPageBody> {
                       ),
                       for (final title in titleList.threadTitleList)
                         SingleThreadTitleCard(
+                          key: ValueKey('thread-title-card-${title.tid}'),
                           threadTitle: title,
                           showEssenceBadge: isEssenceBoard,
+                          currentUserPuid: currentUserPuid,
                           onTap: () => _openThreadDetail(context, title.tid),
                         ),
                       Padding(

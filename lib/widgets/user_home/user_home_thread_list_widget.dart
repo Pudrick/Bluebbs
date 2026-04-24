@@ -10,6 +10,7 @@ class UserHomeThreadListWidget extends StatelessWidget {
   final bool isLoading;
   final bool isLastPage;
   final bool enableTitleBlurMask;
+  final String? currentUserPuid;
   final ValueChanged<int>? onThreadTap;
 
   const UserHomeThreadListWidget({
@@ -18,6 +19,7 @@ class UserHomeThreadListWidget extends StatelessWidget {
     required this.isLoading,
     required this.isLastPage,
     this.enableTitleBlurMask = false,
+    this.currentUserPuid,
     this.onThreadTap,
   });
 
@@ -53,6 +55,9 @@ class UserHomeThreadListWidget extends StatelessWidget {
   Widget _threadCard(BuildContext context, UserHomeThreadTitle threadTitle) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final shouldApplyTitleMask =
+        enableTitleBlurMask &&
+        !_isCurrentUserThread(currentUserPuid, threadTitle.puid);
     final cardBody = InkWell(
       onTap: () => _openThreadDetail(context, threadTitle.tid),
       splashColor: colorScheme.primary.withValues(alpha: 0.1),
@@ -95,42 +100,54 @@ class UserHomeThreadListWidget extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
-            Text.rich(
-              TextSpan(
+            ThreadTitleBlurMask(
+              title: threadTitle.title,
+              enabled: shouldApplyTitleMask,
+              borderRadius: BorderRadius.circular(10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (threadTitle.videoInfo != null)
-                    WidgetSpan(
-                      alignment: PlaceholderAlignment.middle,
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: 8.0),
-                        child: Icon(
-                          Icons.play_circle_outline_rounded,
-                          size: 16,
-                          color: colorScheme.primary,
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        if (threadTitle.videoInfo != null)
+                          WidgetSpan(
+                            alignment: PlaceholderAlignment.middle,
+                            child: Padding(
+                              padding: const EdgeInsets.only(right: 8.0),
+                              child: Icon(
+                                Icons.play_circle_outline_rounded,
+                                size: 16,
+                                color: colorScheme.primary,
+                              ),
+                            ),
+                          ),
+                        TextSpan(
+                          text: threadTitle.title,
+                          style: textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
+                            color: colorScheme.onSurface,
+                          ),
                         ),
-                      ),
-                    ),
-                  TextSpan(
-                    text: threadTitle.title,
-                    style: textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: colorScheme.onSurface,
+                      ],
                     ),
                   ),
+                  if (threadTitle.mainFloorPeek != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      threadTitle.mainFloorPeek!,
+                      style: textTheme.bodyMedium?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                        height: 1.5,
+                      ),
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
                 ],
               ),
             ),
             if (threadTitle.mainFloorPeek != null) ...[
-              const SizedBox(height: 6),
-              Text(
-                threadTitle.mainFloorPeek!,
-                style: textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                  height: 1.5,
-                ),
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-              ),
               const SizedBox(height: 16),
             ],
             Row(
@@ -165,15 +182,17 @@ class UserHomeThreadListWidget extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       elevation: 0,
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: enableTitleBlurMask
-          ? ThreadTitleBlurMask(
-              title: threadTitle.title,
-              topOffset: 42,
-              height: 88,
-              child: cardBody,
-            )
-          : cardBody,
+      child: cardBody,
     );
+  }
+
+  bool _isCurrentUserThread(String? currentUserPuid, int threadAuthorPuid) {
+    final normalizedPuid = currentUserPuid?.trim();
+    if (normalizedPuid == null || normalizedPuid.isEmpty) {
+      return false;
+    }
+
+    return normalizedPuid == '$threadAuthorPuid';
   }
 
   Widget _buildFooter(BuildContext context) {
