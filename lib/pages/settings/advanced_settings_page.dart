@@ -24,8 +24,7 @@ class AdvancedSettingsPage extends StatelessWidget {
   const AdvancedSettingsPage({super.key});
 
   Uri? _resolveRemoteEmotionConfigUri() {
-    // TODO: 将此处的占位链接改为实际业务链接。
-    const configuredUrl = '';
+    const configuredUrl = 'https://blue-fish.win/api/emotions';
     final normalizedUrl = configuredUrl.trim();
     if (normalizedUrl.isEmpty) {
       return null;

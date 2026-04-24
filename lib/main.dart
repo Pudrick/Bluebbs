@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:bluefish/app/app_provider_scope.dart';
 import 'package:bluefish/app/app_services.dart';
 import 'package:bluefish/app/app_session.dart';
 import 'package:bluefish/router/app_router.dart';
+import 'package:bluefish/services/first_launch_statistics_report_service.dart';
 import 'package:bluefish/services/thread/reply_page_locator_cache_service.dart';
 import 'package:bluefish/userdata/theme_settings.dart';
 import 'package:bluefish/viewModels/app_settings_view_model.dart';
@@ -15,6 +18,9 @@ Future<void> main() async => launchApp();
 
 Future<void> launchApp() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final firstLaunchStatisticsReportService =
+      FirstLaunchStatisticsReportService();
+  unawaited(firstLaunchStatisticsReportService.reportCurrentVersionIfNeeded());
 
   final appSession = await AppSession.bootstrap();
   final replyPageLocatorCacheService = ReplyPageLocatorCacheService();

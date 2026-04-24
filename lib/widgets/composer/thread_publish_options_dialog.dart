@@ -1,8 +1,15 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:bluefish/models/composer/thread_draft.dart';
+import 'package:bluefish/router/app_link_handler.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+
+const String _theaterHomepageExplanationUrl =
+    'https://bbs.hupu.com/57815677.html';
+const String _theaterHomepageExplanationPrefix = '理论上说';
+const String _theaterHomepageExplanationSuffix = '不会被推到首页';
 
 Future<ThreadPublishOptions?> showThreadPublishOptionsDialog({
   required BuildContext context,
@@ -211,12 +218,22 @@ class _DestinationSelector extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final useHorizontalLayout = constraints.maxWidth >= 720;
+        final colorScheme = Theme.of(context).colorScheme;
+        final textTheme = Theme.of(context).textTheme;
+        final descriptionTextStyle = textTheme.bodyLarge?.copyWith(
+          color: colorScheme.onSurfaceVariant,
+          height: 1.45,
+        );
         final cards = [
           Expanded(
             child: _DestinationOptionCard(
               key: const ValueKey('thread_publish_destination_main'),
               label: '主版',
-              description: '发布到主版。',
+              description: _DestinationOptionDescription(
+                textStyle: descriptionTextStyle,
+                primaryText: '发布到主版。',
+                reserveTheaterExplanationSpace: true,
+              ),
               icon: const Icon(Icons.dashboard_outlined),
               isSelected:
                   selectedDestination == ThreadPublishDestination.mainBoard,
@@ -230,7 +247,11 @@ class _DestinationSelector extends StatelessWidget {
             child: _DestinationOptionCard(
               key: const ValueKey('thread_publish_destination_theater'),
               label: '剧场',
-              description: '发布到剧场，通常是崩崩崩无关内容。',
+              description: _DestinationOptionDescription(
+                textStyle: descriptionTextStyle,
+                primaryText: '发布到剧场，通常是崩崩崩无关内容。',
+                showTheaterExplanation: true,
+              ),
               icon: const ImageIcon(AssetImage('assets/puppet.png')),
               isSelected:
                   selectedDestination == ThreadPublishDestination.theater,
@@ -242,7 +263,12 @@ class _DestinationSelector extends StatelessWidget {
         ];
 
         return useHorizontalLayout
-            ? Row(children: cards)
+            ? IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: cards,
+                ),
+              )
             : Column(
                 children: [cards[0], const SizedBox(height: 16), cards[2]],
               );
@@ -254,7 +280,7 @@ class _DestinationSelector extends StatelessWidget {
 class _DestinationOptionCard extends StatelessWidget {
   final Key? tapTargetKey;
   final String label;
-  final String description;
+  final Widget description;
   final Widget icon;
   final bool isSelected;
   final VoidCallback onTap;
@@ -363,13 +389,7 @@ class _DestinationOptionCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Text(
-                    description,
-                    style: textTheme.bodyLarge?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                      height: 1.45,
-                    ),
-                  ),
+                  description,
                 ],
               ),
             ),
@@ -377,6 +397,88 @@ class _DestinationOptionCard extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class _DestinationOptionDescription extends StatelessWidget {
+  final TextStyle? textStyle;
+  final String primaryText;
+  final bool showTheaterExplanation;
+  final bool reserveTheaterExplanationSpace;
+
+  const _DestinationOptionDescription({
+    required this.textStyle,
+    required this.primaryText,
+    this.showTheaterExplanation = false,
+    this.reserveTheaterExplanationSpace = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final effectiveTextStyle =
+        textStyle ??
+        TextStyle(color: colorScheme.onSurfaceVariant, height: 1.45);
+
+    Widget? secondaryLine;
+    if (showTheaterExplanation) {
+      secondaryLine = Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          InkWell(
+            key: const ValueKey(
+              'thread_publish_destination_theater_explanation_link',
+            ),
+            borderRadius: BorderRadius.circular(6),
+            onTap: () {
+              unawaited(
+                handleSupportedAppLinkTap(
+                  context,
+                  _theaterHomepageExplanationUrl,
+                ),
+              );
+            },
+            child: Text(
+              _theaterHomepageExplanationPrefix,
+              style: effectiveTextStyle.copyWith(
+                color: colorScheme.primary,
+                decoration: TextDecoration.underline,
+                decorationColor: colorScheme.primary,
+              ),
+            ),
+          ),
+          Text(_theaterHomepageExplanationSuffix, style: effectiveTextStyle),
+        ],
+      );
+    } else if (reserveTheaterExplanationSpace) {
+      secondaryLine = SizedBox(
+        height: _measureSingleLineHeight(context, effectiveTextStyle),
+      );
+    }
+
+    return DefaultTextStyle(
+      style: effectiveTextStyle,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(primaryText),
+          if (secondaryLine != null) ...[
+            const SizedBox(height: 4),
+            secondaryLine,
+          ],
+        ],
+      ),
+    );
+  }
+
+  double _measureSingleLineHeight(BuildContext context, TextStyle style) {
+    final textPainter = TextPainter(
+      text: TextSpan(text: ' ', style: style),
+      textDirection: Directionality.of(context),
+      maxLines: 1,
+    )..layout();
+    return textPainter.height;
   }
 }
 

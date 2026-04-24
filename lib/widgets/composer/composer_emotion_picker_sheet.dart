@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:cached_network_image_ce/cached_network_image.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../models/composer/composer_emotion_catalog.dart';
@@ -9,6 +10,9 @@ import '../../viewModels/composer_emotion_catalog_controller.dart';
 
 const double _composerEmotionPickerHeightFactor = 0.5;
 const double _composerEmotionCategoryStripHeight = 98;
+const double _composerEmotionCategoryItemWidth = 82;
+const double _composerEmotionCategoryItemSpacing = 10;
+const double _composerEmotionCategoryScrollButtonSize = 36;
 const EdgeInsets _composerEmotionCategoryStripPadding = EdgeInsets.fromLTRB(
   16,
   6,
@@ -633,7 +637,7 @@ class _FavoriteManagementBar extends StatelessWidget {
   }
 }
 
-class _EmotionCategoryStrip extends StatelessWidget {
+class _EmotionCategoryStrip extends StatefulWidget {
   final ComposerEmotionCatalogController controller;
   final List<ComposerEmotionCategory> categories;
   final int selectedIndex;
@@ -647,9 +651,232 @@ class _EmotionCategoryStrip extends StatelessWidget {
   });
 
   @override
+  State<_EmotionCategoryStrip> createState() => _EmotionCategoryStripState();
+}
+
+class _EmotionCategoryStripState extends State<_EmotionCategoryStrip> {
+  late final ScrollController _scrollController;
+  bool _canScrollBackward = false;
+  bool _canScrollForward = false;
+  double? _lastViewportWidth;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController = ScrollController()..addListener(_handleScrollChanged);
+    _scheduleScrollSync(animateToSelected: false);
+  }
+
+  @override
+  void didUpdateWidget(covariant _EmotionCategoryStrip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedIndex != widget.selectedIndex ||
+        oldWidget.categories.length != widget.categories.length) {
+      _scheduleScrollSync(
+        animateToSelected: oldWidget.selectedIndex != widget.selectedIndex,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController
+      ..removeListener(_handleScrollChanged)
+      ..dispose();
+    super.dispose();
+  }
+
+  void _handleScrollChanged() {
+    _updateScrollAffordances();
+  }
+
+  void _scheduleScrollSync({required bool animateToSelected}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      _ensureSelectedCategoryVisible(animate: animateToSelected);
+      _updateScrollAffordances();
+    });
+  }
+
+  void _updateScrollAffordances() {
+    if (!_scrollController.hasClients) {
+      if (_canScrollBackward || _canScrollForward) {
+        setState(() {
+          _canScrollBackward = false;
+          _canScrollForward = false;
+        });
+      }
+      return;
+    }
+
+    final position = _scrollController.position;
+    final canScrollBackward = position.pixels > position.minScrollExtent + 0.5;
+    final canScrollForward = position.pixels < position.maxScrollExtent - 0.5;
+    if (canScrollBackward == _canScrollBackward &&
+        canScrollForward == _canScrollForward) {
+      return;
+    }
+
+    setState(() {
+      _canScrollBackward = canScrollBackward;
+      _canScrollForward = canScrollForward;
+    });
+  }
+
+  void _ensureSelectedCategoryVisible({required bool animate}) {
+    if (!_scrollController.hasClients || widget.categories.isEmpty) {
+      return;
+    }
+
+    final position = _scrollController.position;
+    final itemStart =
+        widget.selectedIndex *
+        (_composerEmotionCategoryItemWidth +
+            _composerEmotionCategoryItemSpacing);
+    final itemEnd = itemStart + _composerEmotionCategoryItemWidth;
+    final viewportStart = position.pixels;
+    final viewportEnd = viewportStart + position.viewportDimension;
+    double? targetOffset;
+
+    if (itemStart < viewportStart) {
+      targetOffset = itemStart;
+    } else if (itemEnd > viewportEnd) {
+      targetOffset = itemEnd - position.viewportDimension;
+    }
+
+    if (targetOffset == null) {
+      return;
+    }
+
+    final clampedOffset = targetOffset
+        .clamp(position.minScrollExtent, position.maxScrollExtent)
+        .toDouble();
+    if ((clampedOffset - position.pixels).abs() < 0.5) {
+      return;
+    }
+
+    if (animate) {
+      unawaited(
+        _scrollController.animateTo(
+          clampedOffset,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+      return;
+    }
+
+    _scrollController.jumpTo(clampedOffset);
+  }
+
+  Future<void> _scrollByPage({required bool forward}) async {
+    if (!_scrollController.hasClients) {
+      return;
+    }
+
+    final position = _scrollController.position;
+    final delta =
+        (position.viewportDimension * 0.78).clamp(120.0, 280.0) *
+        (forward ? 1 : -1);
+    final targetOffset = (position.pixels + delta)
+        .clamp(position.minScrollExtent, position.maxScrollExtent)
+        .toDouble();
+    if ((targetOffset - position.pixels).abs() < 0.5) {
+      return;
+    }
+
+    await _scrollController.animateTo(
+      targetOffset,
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  void _handlePointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent || !_scrollController.hasClients) {
+      return;
+    }
+
+    final scrollDelta = event.scrollDelta.dx.abs() > event.scrollDelta.dy.abs()
+        ? event.scrollDelta.dx
+        : event.scrollDelta.dy;
+    if (scrollDelta.abs() < 0.5) {
+      return;
+    }
+
+    final position = _scrollController.position;
+    final targetOffset = (position.pixels + scrollDelta)
+        .clamp(position.minScrollExtent, position.maxScrollExtent)
+        .toDouble();
+    if ((targetOffset - position.pixels).abs() < 0.5) {
+      return;
+    }
+
+    _scrollController.jumpTo(targetOffset);
+  }
+
+  bool _isDesktopPlatform(TargetPlatform platform) {
+    return platform == TargetPlatform.windows ||
+        platform == TargetPlatform.macOS ||
+        platform == TargetPlatform.linux;
+  }
+
+  bool _hasHorizontalOverflow(double availableWidth) {
+    final separatorCount = widget.categories.isEmpty
+        ? 0
+        : widget.categories.length - 1;
+    final totalContentWidth =
+        widget.categories.length * _composerEmotionCategoryItemWidth +
+        separatorCount * _composerEmotionCategoryItemSpacing;
+    return totalContentWidth > availableWidth + 0.5;
+  }
+
+  Widget _buildScrollButton({
+    required bool forward,
+    required ColorScheme colorScheme,
+  }) {
+    final canScroll = forward ? _canScrollForward : _canScrollBackward;
+    return SizedBox(
+      width: _composerEmotionCategoryScrollButtonSize,
+      height: _composerEmotionCategoryScrollButtonSize,
+      child: IconButton(
+        key: ValueKey(
+          forward
+              ? 'composer-emotion-category-scroll-right'
+              : 'composer-emotion-category-scroll-left',
+        ),
+        tooltip: forward ? '下一个分类' : '上一个分类',
+        onPressed: canScroll ? () => _scrollByPage(forward: forward) : null,
+        icon: Icon(
+          forward ? Icons.chevron_right_rounded : Icons.chevron_left_rounded,
+        ),
+        style: IconButton.styleFrom(
+          padding: EdgeInsets.zero,
+          backgroundColor: colorScheme.surfaceContainerLow,
+          foregroundColor: colorScheme.onSurfaceVariant,
+          disabledBackgroundColor: colorScheme.surfaceContainerLow.withValues(
+            alpha: 0.45,
+          ),
+          disabledForegroundColor: colorScheme.onSurfaceVariant.withValues(
+            alpha: 0.4,
+          ),
+          side: BorderSide(
+            color: colorScheme.outlineVariant.withValues(alpha: 0.22),
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    if (categories.isEmpty) {
+    if (widget.categories.isEmpty) {
       return const SizedBox(height: _composerEmotionCategoryStripHeight);
     }
 
@@ -665,81 +892,130 @@ class _EmotionCategoryStrip extends StatelessWidget {
           ),
         ),
       ),
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: categories.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 10),
-        itemBuilder: (context, index) {
-          final category = categories[index];
-          final isSelected = index == selectedIndex;
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (_lastViewportWidth == null ||
+              (_lastViewportWidth! - constraints.maxWidth).abs() > 0.5) {
+            _lastViewportWidth = constraints.maxWidth;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) {
+                return;
+              }
+              _ensureSelectedCategoryVisible(animate: false);
+              _updateScrollAffordances();
+            });
+          }
 
-          return SizedBox(
-            width: 82,
-            child: Center(
-              child: Tooltip(
-                message: category.label,
-                child: Semantics(
-                  label: category.label,
-                  selected: isSelected,
-                  button: true,
-                  child: Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      key: ValueKey('composer-emotion-category-$index'),
-                      borderRadius: BorderRadius.circular(18),
-                      onTap: () => onSelected(index),
-                      child: Ink(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isSelected
-                              ? colorScheme.primaryContainer
-                              : colorScheme.surfaceContainerLow,
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(
-                            color: isSelected
-                                ? colorScheme.primary.withValues(alpha: 0.35)
-                                : colorScheme.outlineVariant.withValues(
-                                    alpha: 0.28,
+          final isDesktop = _isDesktopPlatform(Theme.of(context).platform);
+          final showDesktopButtons =
+              isDesktop && _hasHorizontalOverflow(constraints.maxWidth);
+          final categoryList = Listener(
+            onPointerSignal: isDesktop ? _handlePointerSignal : null,
+            child: ScrollConfiguration(
+              behavior: ScrollConfiguration.of(context).copyWith(
+                scrollbars: false,
+                dragDevices: PointerDeviceKind.values.toSet(),
+              ),
+              child: ListView.separated(
+                controller: _scrollController,
+                scrollDirection: Axis.horizontal,
+                itemCount: widget.categories.length,
+                separatorBuilder: (_, __) =>
+                    const SizedBox(width: _composerEmotionCategoryItemSpacing),
+                itemBuilder: (context, index) {
+                  final category = widget.categories[index];
+                  final isSelected = index == widget.selectedIndex;
+
+                  return SizedBox(
+                    width: _composerEmotionCategoryItemWidth,
+                    child: Center(
+                      child: Tooltip(
+                        message: category.label,
+                        child: Semantics(
+                          label: category.label,
+                          selected: isSelected,
+                          button: true,
+                          child: Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              key: ValueKey('composer-emotion-category-$index'),
+                              borderRadius: BorderRadius.circular(18),
+                              onTap: () => widget.onSelected(index),
+                              child: Ink(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isSelected
+                                      ? colorScheme.primaryContainer
+                                      : colorScheme.surfaceContainerLow,
+                                  borderRadius: BorderRadius.circular(18),
+                                  border: Border.all(
+                                    color: isSelected
+                                        ? colorScheme.primary.withValues(
+                                            alpha: 0.35,
+                                          )
+                                        : colorScheme.outlineVariant.withValues(
+                                            alpha: 0.28,
+                                          ),
                                   ),
-                          ),
-                        ),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: isSelected
-                                ? colorScheme.surface.withValues(alpha: 0.72)
-                                : colorScheme.surfaceContainerHighest
-                                      .withValues(alpha: 0.5),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(6),
-                            child: _EmotionImage(
-                              sourceUrl: category.thumbnailUrl,
-                              cacheManager: controller.cacheManager,
-                              cacheKey: category.thumbnailUrl == null
-                                  ? null
-                                  : controller.cacheKeyFor(
-                                      category.thumbnailUrl!,
+                                ),
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: isSelected
+                                        ? colorScheme.surface.withValues(
+                                            alpha: 0.72,
+                                          )
+                                        : colorScheme.surfaceContainerHighest
+                                              .withValues(alpha: 0.5),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(6),
+                                    child: _EmotionImage(
+                                      sourceUrl: category.thumbnailUrl,
+                                      cacheManager:
+                                          widget.controller.cacheManager,
+                                      cacheKey: category.thumbnailUrl == null
+                                          ? null
+                                          : widget.controller.cacheKeyFor(
+                                              category.thumbnailUrl!,
+                                            ),
+                                      fallbackIcon:
+                                          category.label ==
+                                              ComposerEmotionCatalogController
+                                                  .favoriteCategoryLabel
+                                          ? Icons.collections_bookmark_outlined
+                                          : Icons.emoji_emotions_outlined,
+                                      fit: BoxFit.contain,
                                     ),
-                              fallbackIcon:
-                                  category.label ==
-                                      ComposerEmotionCatalogController
-                                          .favoriteCategoryLabel
-                                  ? Icons.collections_bookmark_outlined
-                                  : Icons.emoji_emotions_outlined,
-                              fit: BoxFit.contain,
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                ),
+                  );
+                },
               ),
             ),
+          );
+
+          if (!showDesktopButtons) {
+            return categoryList;
+          }
+
+          return Row(
+            children: [
+              _buildScrollButton(forward: false, colorScheme: colorScheme),
+              const SizedBox(width: 8),
+              Expanded(child: categoryList),
+              const SizedBox(width: 8),
+              _buildScrollButton(forward: true, colorScheme: colorScheme),
+            ],
           );
         },
       ),
