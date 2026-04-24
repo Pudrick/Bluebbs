@@ -105,9 +105,14 @@ class MediaSaveService {
       throw const MediaSaveException('媒体地址无效，无法保存。');
     }
 
+    final downloadUri = _resolveDownloadUri(uri, type: type);
+    final metadataUri = _isGifImageUri(downloadUri) ? downloadUri : uri;
+
     http.StreamedResponse response;
     try {
-      response = await _client.send(http.Request('GET', uri));
+      response = await _client.send(
+        _buildDownloadRequest(uri: downloadUri, originalUri: uri, type: type),
+      );
     } on Exception {
       throw const MediaSaveException('下载媒体失败，请稍后重试。');
     }
@@ -117,7 +122,7 @@ class MediaSaveService {
     }
 
     final contentType = response.headers[HttpHeaders.contentTypeHeader];
-    final originalFileName = _resolveOriginalFileName(uri);
+    final originalFileName = _resolveOriginalFileName(metadataUri);
     final extension = _resolveFileExtension(
       originalFileName: originalFileName,
       contentType: contentType,
@@ -156,6 +161,164 @@ class MediaSaveService {
     }
 
     return SavedMediaFile(type: type, path: file.path, fileName: fileName);
+  }
+
+  http.Request _buildDownloadRequest({
+    required Uri uri,
+    required Uri originalUri,
+    required SavedMediaType type,
+  }) {
+    final request = http.Request('GET', uri);
+    if (type == SavedMediaType.image && _looksLikeGifImage(originalUri)) {
+      request.headers[HttpHeaders.acceptHeader] =
+          'image/gif,image/*;q=0.8,*/*;q=0.5';
+    }
+    return request;
+  }
+
+  Uri _resolveDownloadUri(Uri uri, {required SavedMediaType type}) {
+    if (type != SavedMediaType.image || !_looksLikeGifImage(uri)) {
+      return uri;
+    }
+
+    return _stripGifLinkDecorations(uri) ??
+        _stripGifPreviewTransformQuery(uri) ??
+        uri;
+  }
+
+  bool _looksLikeGifImage(Uri uri) {
+    return _gifExtensionEndIndex(Uri.decodeComponent(uri.path)) != null;
+  }
+
+  bool _isGifImageUri(Uri uri) {
+    final path = Uri.decodeComponent(uri.path);
+    final gifEndIndex = _gifExtensionEndIndex(path);
+    return gifEndIndex != null && gifEndIndex == path.length;
+  }
+
+  Uri? _stripGifLinkDecorations(Uri uri) {
+    final path = Uri.decodeComponent(uri.path);
+    final gifEndIndex = _gifExtensionEndIndex(path);
+    if (gifEndIndex == null) {
+      return null;
+    }
+
+    final cleanedPath = path.substring(0, gifEndIndex);
+    if (cleanedPath == path && !uri.hasQuery && !uri.hasFragment) {
+      return null;
+    }
+
+    return _rebuildUriWithoutQueryOrFragment(uri, path: cleanedPath);
+  }
+
+  Uri? _rebuildUriWithoutQueryOrFragment(Uri uri, {required String path}) {
+    final encodedPath = Uri(path: path).toString();
+    final rebuiltUri = uri.hasAuthority
+        ? '${uri.scheme}://${uri.authority}$encodedPath'
+        : uri.hasScheme
+        ? '${uri.scheme}:$encodedPath'
+        : encodedPath;
+
+    return Uri.tryParse(rebuiltUri);
+  }
+
+  int? _gifExtensionEndIndex(String path) {
+    final normalizedPath = path.toLowerCase();
+    var searchStart = 0;
+
+    while (searchStart < normalizedPath.length) {
+      final gifStartIndex = normalizedPath.indexOf('.gif', searchStart);
+      if (gifStartIndex < 0) {
+        return null;
+      }
+
+      final gifEndIndex = gifStartIndex + '.gif'.length;
+      if (_isGifSuffixBoundary(normalizedPath, gifEndIndex)) {
+        return gifEndIndex;
+      }
+
+      searchStart = gifEndIndex;
+    }
+
+    return null;
+  }
+
+  bool _isGifSuffixBoundary(String path, int index) {
+    if (index >= path.length) {
+      return true;
+    }
+
+    final codeUnit = path.codeUnitAt(index);
+    final isAsciiLetter =
+        codeUnit >= 'a'.codeUnitAt(0) && codeUnit <= 'z'.codeUnitAt(0);
+    final isAsciiDigit =
+        codeUnit >= '0'.codeUnitAt(0) && codeUnit <= '9'.codeUnitAt(0);
+
+    return !isAsciiLetter && !isAsciiDigit;
+  }
+
+  Uri? _stripGifPreviewTransformQuery(Uri uri) {
+    if (!uri.hasQuery || uri.query.isEmpty) {
+      return null;
+    }
+
+    final retainedEntries = <MapEntry<String, String>>[];
+    var removedTransform = false;
+
+    for (final entry in uri.queryParametersAll.entries) {
+      if (_isGifPreviewTransformQuery(entry.key, entry.value)) {
+        removedTransform = true;
+        continue;
+      }
+
+      for (final value in entry.value) {
+        retainedEntries.add(MapEntry(entry.key, value));
+      }
+    }
+
+    if (!removedTransform) {
+      return null;
+    }
+
+    if (retainedEntries.isEmpty) {
+      return _rebuildUriWithoutQueryOrFragment(
+        uri,
+        path: Uri.decodeComponent(uri.path),
+      );
+    }
+
+    final nextQuery = retainedEntries
+        .map(
+          (entry) =>
+              '${Uri.encodeQueryComponent(entry.key)}='
+              '${Uri.encodeQueryComponent(entry.value)}',
+        )
+        .join('&');
+    return uri.replace(query: nextQuery);
+  }
+
+  bool _isGifPreviewTransformQuery(String key, List<String> values) {
+    final normalizedKey = key.trim().toLowerCase();
+    if (normalizedKey == 'x-oss-process') {
+      return true;
+    }
+
+    if (_containsWebpTransformMarker(normalizedKey)) {
+      return true;
+    }
+
+    return values.any(_containsWebpTransformMarker);
+  }
+
+  bool _containsWebpTransformMarker(String value) {
+    final normalizedValue = value.trim().toLowerCase();
+    return normalizedValue.contains('format,webp') ||
+        normalizedValue.contains('format/webp') ||
+        normalizedValue.contains('format=webp') ||
+        normalizedValue.contains('image/format,webp') ||
+        normalizedValue.contains('image/format/webp') ||
+        normalizedValue.startsWith('imagemogr2/') ||
+        normalizedValue.startsWith('imageview2/');
   }
 
   Future<SavedMediaFile> _saveAndroidMedia({
