@@ -3,8 +3,12 @@ import 'package:flutter/material.dart';
 
 abstract class MentionViewModel<T> extends ChangeNotifier {
   final MentionService<T> _service;
+  final Map<String, String> Function()? _queryParametersProvider;
 
-  MentionViewModel(this._service);
+  MentionViewModel(
+    this._service, {
+    Map<String, String> Function()? queryParametersProvider,
+  }) : _queryParametersProvider = queryParametersProvider;
 
   String? pageStr;
   bool hasNextPage = false;
@@ -24,8 +28,14 @@ abstract class MentionViewModel<T> extends ChangeNotifier {
     _isLoading = true;
     notifyListeners();
     try {
-      final (newList: newItems, oldList: oldItems, :pageStr, :hasNextPage) =
-          await _service.getList();
+      final (
+        newList: newItems,
+        oldList: oldItems,
+        :pageStr,
+        :hasNextPage,
+      ) = await _service.getList(
+        queryParameters: _queryParametersProvider?.call() ?? const {},
+      );
       _newList = newItems;
       _oldList = oldItems;
       this.pageStr = pageStr;
@@ -43,8 +53,15 @@ abstract class MentionViewModel<T> extends ChangeNotifier {
     notifyListeners();
     if (pageStr != null) {
       try {
-        final (newList: newItems, oldList: oldItems, :pageStr, :hasNextPage) =
-            await _service.getList(currentPageStr: this.pageStr);
+        final (
+          newList: newItems,
+          oldList: oldItems,
+          :pageStr,
+          :hasNextPage,
+        ) = await _service.getList(
+          currentPageStr: this.pageStr,
+          queryParameters: _queryParametersProvider?.call() ?? const {},
+        );
         this.pageStr = pageStr;
         this.hasNextPage = hasNextPage;
         if (newItems.isNotEmpty) {

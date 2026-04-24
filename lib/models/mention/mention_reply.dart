@@ -30,7 +30,7 @@ class ReplyPic {
 @JsonSerializable()
 class MentionReply {
   // is this pid? but there is a existing pid field.
-  final int id;
+  final int? id;
 
   // what's this?
   final int msgType;
@@ -53,6 +53,7 @@ class MentionReply {
   final int tid;
   final int pid;
   final int fid;
+  @JsonKey(defaultValue: 0)
   final int topicId;
   @JsonKey(name: 'pics', defaultValue: <ReplyPic>[])
   final List<ReplyPic> imagesList;
@@ -61,6 +62,7 @@ class MentionReply {
   final int? video;
 
   // quote here is just a string, do not has pic or other elements.
+  @JsonKey(defaultValue: '')
   final String quoteContent;
 
   //TODO: these status variable types do not know. temporarily use int.
@@ -77,9 +79,9 @@ class MentionReply {
   @JsonKey(name: 'yrConcern')
   final String? followStatus;
 
-  @JsonKey(name: 'threadSchema')
+  @JsonKey(name: 'threadSchema', defaultValue: '')
   final String protocolThreadUrl;
-  @JsonKey(name: 'replySchema')
+  @JsonKey(name: 'replySchema', defaultValue: '')
   final String protocolReplyUrl;
 
   @JsonKey(name: 'updateTime')
@@ -88,7 +90,7 @@ class MentionReply {
       DateTime.fromMillisecondsSinceEpoch(publishTimeStamp * 1000);
 
   MentionReply({
-    required this.id,
+    this.id,
     required this.msgType,
     required this.puid,
     required this.username,
@@ -116,6 +118,12 @@ class MentionReply {
   });
 
   factory MentionReply.fromJson(Map<String, dynamic> json) =>
-      _$MentionReplyFromJson(json);
+      _$MentionReplyFromJson(_normalizeMentionReplyJson(json));
   Map<String, dynamic> toJson() => _$MentionReplyToJson(this);
+}
+
+Map<String, dynamic> _normalizeMentionReplyJson(Map<String, dynamic> json) {
+  final normalized = Map<String, dynamic>.from(json);
+  normalized['topicId'] ??= normalized['topidId'];
+  return normalized;
 }

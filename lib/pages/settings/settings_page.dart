@@ -334,6 +334,18 @@ class SettingsPage extends StatelessWidget {
                     ),
                     const SizedBox(height: 16),
                     Text(
+                      '回复消息来源',
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    _ReplyMessageSourceSelector(
+                      value: settings.replyMessageSource,
+                      onChanged: settingsViewModel.updateReplyMessageSource,
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
                       '显示哪些提醒',
                       style: Theme.of(context).textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w700,
@@ -361,7 +373,7 @@ class SettingsPage extends StatelessWidget {
                     _SettingsSwitchTile(
                       key: const ValueKey('settings-message-badge-reply'),
                       leading: const Icon(Icons.alternate_email_rounded),
-                      title: const Text('提到我的'),
+                      title: const Text('回复'),
                       subtitle: const Text('红点提示。'),
                       value: settings.showReplyUnreadBadge,
                       onChanged: settingsViewModel.updateShowReplyUnreadBadge,
@@ -802,6 +814,40 @@ class _MessageBadgeRefreshOption {
     required this.seconds,
     required this.label,
   });
+}
+
+class _ReplyMessageSourceSelector extends StatelessWidget {
+  final ReplyMessageSourcePreference value;
+  final ValueChanged<ReplyMessageSourcePreference> onChanged;
+
+  const _ReplyMessageSourceSelector({
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SegmentedButton<ReplyMessageSourcePreference>(
+      segments: const [
+        ButtonSegment<ReplyMessageSourcePreference>(
+          value: ReplyMessageSourcePreference.mobile,
+          icon: Icon(Icons.phone_android_rounded),
+          label: Text('手机源'),
+        ),
+        ButtonSegment<ReplyMessageSourcePreference>(
+          value: ReplyMessageSourcePreference.web,
+          icon: Icon(Icons.language_rounded),
+          label: Text('网页源'),
+        ),
+      ],
+      selected: {value},
+      onSelectionChanged: (selection) {
+        if (selection.isNotEmpty) {
+          onChanged(selection.first);
+        }
+      },
+    );
+  }
 }
 
 class _ThemeColorPreviewDot extends StatelessWidget {

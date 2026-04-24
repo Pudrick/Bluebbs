@@ -9,6 +9,7 @@ import 'package:bluefish/services/message/message_follower_list_service.dart';
 import 'package:bluefish/services/message/unread_message_schema_service.dart';
 import 'package:bluefish/services/mention/mention_comment_service.dart';
 import 'package:bluefish/services/mention/mention_light_service.dart';
+import 'package:bluefish/services/mention/mention_mobile_reply_service.dart';
 import 'package:bluefish/services/mention/mention_reply_service.dart';
 import 'package:bluefish/services/private_message/private_message_detail_service.dart';
 import 'package:bluefish/services/private_message/private_message_list_service.dart';
@@ -50,6 +51,7 @@ class AppServices {
   final PrivateMessageListService privateMessageListService;
   final PrivateMessageDetailService privateMessageDetailService;
   final MentionReplyService mentionReplyService;
+  final MentionMobileReplyService mentionMobileReplyService;
   final MentionCommentService mentionCommentService;
   final MentionLightService mentionLightService;
   final VoteService voteService;
@@ -78,6 +80,7 @@ class AppServices {
     required this.privateMessageListService,
     required this.privateMessageDetailService,
     required this.mentionReplyService,
+    required this.mentionMobileReplyService,
     required this.mentionCommentService,
     required this.mentionLightService,
     required this.voteService,
@@ -152,6 +155,7 @@ class AppServices {
         client: httpClient,
       ),
       mentionReplyService: MentionReplyService(client: httpClient),
+      mentionMobileReplyService: MentionMobileReplyService(client: httpClient),
       mentionCommentService: MentionCommentService(client: httpClient),
       mentionLightService: MentionLightService(client: httpClient),
       voteService: VoteService(client: httpClient),

@@ -32,6 +32,28 @@ enum AppThemePreference {
   }
 }
 
+enum ReplyMessageSourcePreference {
+  mobile,
+  web;
+
+  String get storageValue => switch (this) {
+    ReplyMessageSourcePreference.mobile => 'mobile',
+    ReplyMessageSourcePreference.web => 'web',
+  };
+
+  String get label => switch (this) {
+    ReplyMessageSourcePreference.mobile => '手机源',
+    ReplyMessageSourcePreference.web => '网页源',
+  };
+
+  static ReplyMessageSourcePreference fromStorage(String? rawValue) {
+    return switch (rawValue?.trim()) {
+      'web' => ReplyMessageSourcePreference.web,
+      _ => ReplyMessageSourcePreference.mobile,
+    };
+  }
+}
+
 @immutable
 class AppSettings {
   static const double minFontScale = 0.85;
@@ -71,6 +93,8 @@ class AppSettings {
   static const bool defaultShowFollowUnreadBadge = true;
   static const bool defaultShowReplyUnreadBadge = true;
   static const bool defaultShowPrivateMessageUnreadBadge = true;
+  static const ReplyMessageSourcePreference defaultReplyMessageSource =
+      ReplyMessageSourcePreference.mobile;
   static const int defaultSeedColorValue = 0xFF0B6E4F;
   static const double _imageWidthFactorStep = 0.05;
   static const Object _unset = Object();
@@ -99,6 +123,7 @@ class AppSettings {
     showFollowUnreadBadge: defaultShowFollowUnreadBadge,
     showReplyUnreadBadge: defaultShowReplyUnreadBadge,
     showPrivateMessageUnreadBadge: defaultShowPrivateMessageUnreadBadge,
+    replyMessageSource: defaultReplyMessageSource,
     imageSaveDirectoryPath: null,
     videoSaveDirectoryPath: null,
     apiVersionOverride: null,
@@ -126,6 +151,7 @@ class AppSettings {
   final bool showFollowUnreadBadge;
   final bool showReplyUnreadBadge;
   final bool showPrivateMessageUnreadBadge;
+  final ReplyMessageSourcePreference replyMessageSource;
   final String? imageSaveDirectoryPath;
   final String? videoSaveDirectoryPath;
   final String? apiVersionOverride;
@@ -153,6 +179,7 @@ class AppSettings {
     required this.showFollowUnreadBadge,
     required this.showReplyUnreadBadge,
     required this.showPrivateMessageUnreadBadge,
+    required this.replyMessageSource,
     required this.imageSaveDirectoryPath,
     required this.videoSaveDirectoryPath,
     required this.apiVersionOverride,
@@ -188,6 +215,8 @@ class AppSettings {
     bool showReplyUnreadBadge = AppSettings.defaultShowReplyUnreadBadge,
     bool showPrivateMessageUnreadBadge =
         AppSettings.defaultShowPrivateMessageUnreadBadge,
+    ReplyMessageSourcePreference replyMessageSource =
+        AppSettings.defaultReplyMessageSource,
     String? imageSaveDirectoryPath,
     String? videoSaveDirectoryPath,
     String? apiVersionOverride,
@@ -236,6 +265,7 @@ class AppSettings {
       showFollowUnreadBadge: showFollowUnreadBadge,
       showReplyUnreadBadge: showReplyUnreadBadge,
       showPrivateMessageUnreadBadge: showPrivateMessageUnreadBadge,
+      replyMessageSource: replyMessageSource,
       imageSaveDirectoryPath: _normalizeDirectoryPath(imageSaveDirectoryPath),
       videoSaveDirectoryPath: _normalizeDirectoryPath(videoSaveDirectoryPath),
       apiVersionOverride: _normalizeApiVersionOverride(apiVersionOverride),
@@ -271,6 +301,7 @@ class AppSettings {
     bool? showFollowUnreadBadge,
     bool? showReplyUnreadBadge,
     bool? showPrivateMessageUnreadBadge,
+    ReplyMessageSourcePreference? replyMessageSource,
     Object? imageSaveDirectoryPath = _unset,
     Object? videoSaveDirectoryPath = _unset,
     Object? apiVersionOverride = _unset,
@@ -314,6 +345,7 @@ class AppSettings {
       showReplyUnreadBadge: showReplyUnreadBadge ?? this.showReplyUnreadBadge,
       showPrivateMessageUnreadBadge:
           showPrivateMessageUnreadBadge ?? this.showPrivateMessageUnreadBadge,
+      replyMessageSource: replyMessageSource ?? this.replyMessageSource,
       imageSaveDirectoryPath: identical(imageSaveDirectoryPath, _unset)
           ? this.imageSaveDirectoryPath
           : imageSaveDirectoryPath as String?,
@@ -468,6 +500,7 @@ class AppSettings {
         other.showFollowUnreadBadge == showFollowUnreadBadge &&
         other.showReplyUnreadBadge == showReplyUnreadBadge &&
         other.showPrivateMessageUnreadBadge == showPrivateMessageUnreadBadge &&
+        other.replyMessageSource == replyMessageSource &&
         other.imageSaveDirectoryPath == imageSaveDirectoryPath &&
         other.videoSaveDirectoryPath == videoSaveDirectoryPath &&
         other.apiVersionOverride == apiVersionOverride &&
@@ -497,6 +530,7 @@ class AppSettings {
     showFollowUnreadBadge,
     showReplyUnreadBadge,
     showPrivateMessageUnreadBadge,
+    replyMessageSource,
     imageSaveDirectoryPath,
     videoSaveDirectoryPath,
     apiVersionOverride,

@@ -2,9 +2,9 @@ import 'package:bluefish/models/author_identity.dart';
 
 enum MentionTab {
   reply,
-  comment,
   light,
-  privateMessage;
+  privateMessage,
+  comment;
 
   static MentionTab fromQueryValue(String? value) {
     return switch (value?.trim()) {

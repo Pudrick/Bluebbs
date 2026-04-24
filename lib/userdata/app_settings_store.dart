@@ -42,6 +42,7 @@ class AppSettingsStore {
       'settings.show_reply_unread_badge';
   static const String _showPrivateMessageUnreadBadgeKey =
       'settings.show_private_message_unread_badge';
+  static const String _replyMessageSourceKey = 'settings.reply_message_source';
   static const String _imageSaveDirectoryPathKey =
       'settings.image_save_directory_path';
   static const String _videoSaveDirectoryPathKey =
@@ -126,6 +127,9 @@ class AppSettingsStore {
       showPrivateMessageUnreadBadge:
           prefs.getBool(_showPrivateMessageUnreadBadgeKey) ??
           AppSettings.defaults.showPrivateMessageUnreadBadge,
+      replyMessageSource: ReplyMessageSourcePreference.fromStorage(
+        prefs.getString(_replyMessageSourceKey),
+      ),
       imageSaveDirectoryPath: prefs.getString(_imageSaveDirectoryPathKey),
       videoSaveDirectoryPath: prefs.getString(_videoSaveDirectoryPathKey),
       apiVersionOverride: prefs.getString(_apiVersionOverrideKey),
@@ -209,6 +213,10 @@ class AppSettingsStore {
       _showPrivateMessageUnreadBadgeKey,
       settings.showPrivateMessageUnreadBadge,
     );
+    await prefs.setString(
+      _replyMessageSourceKey,
+      settings.replyMessageSource.storageValue,
+    );
     if (settings.imageSaveDirectoryPath == null) {
       await prefs.remove(_imageSaveDirectoryPathKey);
     } else {
@@ -269,6 +277,7 @@ class AppSettingsStore {
     await prefs.remove(_showFollowUnreadBadgeKey);
     await prefs.remove(_showReplyUnreadBadgeKey);
     await prefs.remove(_showPrivateMessageUnreadBadgeKey);
+    await prefs.remove(_replyMessageSourceKey);
     await prefs.remove(_imageSaveDirectoryPathKey);
     await prefs.remove(_videoSaveDirectoryPathKey);
     await prefs.remove(_apiVersionOverrideKey);

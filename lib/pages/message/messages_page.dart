@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:bluefish/auth/auth_session_manager.dart';
+import 'package:bluefish/auth/current_user_identity_controller.dart';
+import 'package:bluefish/auth/current_user_identity_resolver.dart';
+import 'package:bluefish/models/app_settings.dart';
 import 'package:bluefish/models/mention/mention_light.dart';
 import 'package:bluefish/models/mention/mention_reply.dart';
 import 'package:bluefish/models/private_message/private_message_list.dart';
@@ -9,6 +12,7 @@ import 'package:bluefish/router/app_routes.dart';
 import 'package:bluefish/router/reply_jump_controller.dart';
 import 'package:bluefish/services/mention/mention_comment_service.dart';
 import 'package:bluefish/services/mention/mention_light_service.dart';
+import 'package:bluefish/services/mention/mention_mobile_reply_service.dart';
 import 'package:bluefish/services/mention/mention_reply_service.dart';
 import 'package:bluefish/services/private_message/private_message_list_service.dart';
 import 'package:bluefish/viewModels/mention_comment_view_model.dart';
@@ -16,11 +20,13 @@ import 'package:bluefish/viewModels/mention_light_view_model.dart';
 import 'package:bluefish/viewModels/mention_reply_view_model.dart';
 import 'package:bluefish/viewModels/mention_view_model.dart';
 import 'package:bluefish/viewModels/private_message_list_view_model.dart';
+import 'package:bluefish/viewModels/app_settings_view_model.dart';
 import 'package:bluefish/viewModels/unread_message_badge_view_model.dart';
 import 'package:bluefish/widgets/mention/mention_light_widget.dart';
 import 'package:bluefish/widgets/mention/mention_reply_widget.dart';
 import 'package:bluefish/widgets/private_message/private_message_list_widget.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 
 class MessagesPage extends StatefulWidget {
@@ -34,28 +40,39 @@ class MessagesPage extends StatefulWidget {
 
 class _MessagesPageState extends State<MessagesPage>
     with SingleTickerProviderStateMixin {
-  late final MentionReplyViewModel _replyViewModel;
+  late final MentionReplyViewModel _webReplyViewModel;
+  late final MentionReplyViewModel _mobileReplyViewModel;
   late final MentionCommentViewModel _commentViewModel;
   late final MentionLightViewModel _lightViewModel;
   late final PrivateMessageListViewModel _privateMessageViewModel;
   late final TabController _tabController;
   late final UnreadMessageBadgeViewModel? _unreadMessageBadgeViewModel;
+  http.Client? _ownedMobileReplyHttpClient;
 
   late MentionTab _currentTab;
+  ReplyMessageSourcePreference _replySource =
+      AppSettings.defaultReplyMessageSource;
 
-  bool _didInitReply = false;
+  bool _didInitWebReply = false;
+  bool _didInitMobileReply = false;
   bool _didInitComment = false;
   bool _didInitLight = false;
   bool _didInitPrivateMessage = false;
   String? _lastSyncedLocation;
   final ReplyJumpController _replyJumpController = ReplyJumpController();
-  int _lastReplySyncRequestCount = 0;
+  int _lastWebReplySyncRequestCount = 0;
+  int _lastMobileReplySyncRequestCount = 0;
   int _lastCommentSyncRequestCount = 0;
   int _lastLightSyncRequestCount = 0;
   int _lastPrivateSyncRequestCount = 0;
   late bool _lastPrivateMessageLoggedInState;
 
-  int get _replyUnreadCount => _replyViewModel.newList.length;
+  MentionReplyViewModel get _activeReplyViewModel => switch (_replySource) {
+    ReplyMessageSourcePreference.web => _webReplyViewModel,
+    ReplyMessageSourcePreference.mobile => _mobileReplyViewModel,
+  };
+
+  int get _replyUnreadCount => _activeReplyViewModel.newList.length;
   int get _commentUnreadCount => _commentViewModel.newList.length;
   int get _lightUnreadCount => _lightViewModel.newList.length;
   int get _privateUnreadCount => _privateMessageViewModel.messagePeeks
@@ -65,14 +82,23 @@ class _MessagesPageState extends State<MessagesPage>
   @override
   void initState() {
     super.initState();
+    _replySource = _configuredReplySource(listen: false);
     _lastPrivateMessageLoggedInState =
         context.read<AuthSessionManager?>()?.isLoggedIn ?? true;
     _unreadMessageBadgeViewModel = Provider.of<UnreadMessageBadgeViewModel?>(
       context,
       listen: false,
     );
-    _replyViewModel = MentionReplyViewModel(
+    _webReplyViewModel = MentionReplyViewModel(
       context.read<MentionReplyService>(),
+    );
+    final providedMobileReplyService = context
+        .read<MentionMobileReplyService?>();
+    final mobileReplyService =
+        providedMobileReplyService ?? _createFallbackMobileReplyService();
+    _mobileReplyViewModel = MentionReplyViewModel(
+      mobileReplyService,
+      queryParametersProvider: _mobileReplyQueryParameters,
     );
     _commentViewModel = MentionCommentViewModel(
       context.read<MentionCommentService>(),
@@ -89,7 +115,8 @@ class _MessagesPageState extends State<MessagesPage>
       vsync: this,
       initialIndex: widget.initialTab.index,
     );
-    _replyViewModel.addListener(_handleReplyUnreadCountChanged);
+    _webReplyViewModel.addListener(_handleWebReplyUnreadCountChanged);
+    _mobileReplyViewModel.addListener(_handleMobileReplyUnreadCountChanged);
     _commentViewModel.addListener(_handleCommentUnreadCountChanged);
     _lightViewModel.addListener(_handleLightUnreadCountChanged);
     _privateMessageViewModel.addListener(_handlePrivateUnreadCountChanged);
@@ -105,6 +132,15 @@ class _MessagesPageState extends State<MessagesPage>
   void didChangeDependencies() {
     super.didChangeDependencies();
 
+    final nextReplySource = _configuredReplySource(listen: true);
+    if (nextReplySource != _replySource) {
+      _replySource = nextReplySource;
+      _syncActiveReplyUnreadCount();
+      if (_currentTab == MentionTab.reply) {
+        _ensureActiveReplySourceInitialized();
+      }
+    }
+
     final isLoggedIn =
         Provider.of<AuthSessionManager?>(context)?.isLoggedIn ?? true;
     if (isLoggedIn == _lastPrivateMessageLoggedInState) {
@@ -114,6 +150,10 @@ class _MessagesPageState extends State<MessagesPage>
     _lastPrivateMessageLoggedInState = isLoggedIn;
     if (isLoggedIn) {
       _ensureTabInitialized(MentionTab.privateMessage);
+      if (_currentTab == MentionTab.reply &&
+          _replySource == ReplyMessageSourcePreference.mobile) {
+        _ensureActiveReplySourceInitialized();
+      }
       return;
     }
 
@@ -131,28 +171,95 @@ class _MessagesPageState extends State<MessagesPage>
     }
   }
 
+  ReplyMessageSourcePreference _configuredReplySource({required bool listen}) {
+    final settingsViewModel = listen
+        ? Provider.of<AppSettingsViewModel?>(context)
+        : context.read<AppSettingsViewModel?>();
+    return settingsViewModel?.settings.replyMessageSource ??
+        AppSettings.defaultReplyMessageSource;
+  }
+
+  MentionMobileReplyService _createFallbackMobileReplyService() {
+    final providedClient = context.read<http.Client?>();
+    if (providedClient != null) {
+      return MentionMobileReplyService(client: providedClient);
+    }
+
+    final client = http.Client();
+    _ownedMobileReplyHttpClient = client;
+    return MentionMobileReplyService(client: client);
+  }
+
+  Map<String, String> _mobileReplyQueryParameters() {
+    final puid = _resolveCurrentUserPuid();
+    if (puid == null || puid.isEmpty) {
+      return const {};
+    }
+    return {'puid': puid};
+  }
+
+  String? _resolveCurrentUserPuid() {
+    final identityPuid = context
+        .read<CurrentUserIdentityController?>()
+        ?.currentUserPuid
+        ?.trim();
+    if (identityPuid != null && identityPuid.isNotEmpty) {
+      return identityPuid;
+    }
+
+    final authSessionManager = context.read<AuthSessionManager?>();
+    if (authSessionManager == null || !authSessionManager.isLoggedIn) {
+      return null;
+    }
+
+    return const CurrentUserIdentityResolver()
+        .resolveCurrentUserPuidFromCookies(authSessionManager.getCookiesSync())
+        ?.trim();
+  }
+
   @override
   void dispose() {
-    _replyViewModel.removeListener(_handleReplyUnreadCountChanged);
+    _webReplyViewModel.removeListener(_handleWebReplyUnreadCountChanged);
+    _mobileReplyViewModel.removeListener(_handleMobileReplyUnreadCountChanged);
     _commentViewModel.removeListener(_handleCommentUnreadCountChanged);
     _lightViewModel.removeListener(_handleLightUnreadCountChanged);
     _privateMessageViewModel.removeListener(_handlePrivateUnreadCountChanged);
     _replyJumpController.dispose();
     _tabController.dispose();
-    _replyViewModel.dispose();
+    _webReplyViewModel.dispose();
+    _mobileReplyViewModel.dispose();
     _commentViewModel.dispose();
     _lightViewModel.dispose();
     _privateMessageViewModel.dispose();
+    _ownedMobileReplyHttpClient?.close();
     super.dispose();
   }
 
-  void _handleReplyUnreadCountChanged() {
-    final requestCount = _replyViewModel.successfulRequestCount;
-    if (requestCount == _lastReplySyncRequestCount) {
+  void _handleWebReplyUnreadCountChanged() {
+    final requestCount = _webReplyViewModel.successfulRequestCount;
+    if (requestCount == _lastWebReplySyncRequestCount) {
       return;
     }
 
-    _lastReplySyncRequestCount = requestCount;
+    _lastWebReplySyncRequestCount = requestCount;
+    if (_replySource == ReplyMessageSourcePreference.web) {
+      _syncActiveReplyUnreadCount();
+    }
+  }
+
+  void _handleMobileReplyUnreadCountChanged() {
+    final requestCount = _mobileReplyViewModel.successfulRequestCount;
+    if (requestCount == _lastMobileReplySyncRequestCount) {
+      return;
+    }
+
+    _lastMobileReplySyncRequestCount = requestCount;
+    if (_replySource == ReplyMessageSourcePreference.mobile) {
+      _syncActiveReplyUnreadCount();
+    }
+  }
+
+  void _syncActiveReplyUnreadCount() {
     _unreadMessageBadgeViewModel?.syncCountsFromMessagesPage(
       replyCount: _replyUnreadCount,
     );
@@ -209,14 +316,34 @@ class _MessagesPageState extends State<MessagesPage>
     }
   }
 
+  void _ensureActiveReplySourceInitialized() {
+    switch (_replySource) {
+      case ReplyMessageSourcePreference.web:
+        if (_didInitWebReply) {
+          return;
+        }
+        _didInitWebReply = true;
+        unawaited(_webReplyViewModel.init());
+        return;
+      case ReplyMessageSourcePreference.mobile:
+        if (_didInitMobileReply || !_canUseMobileReplySource) {
+          return;
+        }
+        _didInitMobileReply = true;
+        unawaited(_mobileReplyViewModel.init());
+        return;
+    }
+  }
+
+  bool get _canUseMobileReplySource {
+    final puid = _resolveCurrentUserPuid();
+    return puid != null && puid.isNotEmpty;
+  }
+
   void _ensureTabInitialized(MentionTab tab) {
     switch (tab) {
       case MentionTab.reply:
-        if (_didInitReply) {
-          return;
-        }
-        _didInitReply = true;
-        unawaited(_replyViewModel.init());
+        _ensureActiveReplySourceInitialized();
         return;
       case MentionTab.comment:
         if (_didInitComment) {
@@ -270,7 +397,7 @@ class _MessagesPageState extends State<MessagesPage>
 
   String _buildSubtitle() {
     return switch (_currentTab) {
-      MentionTab.reply => '看看谁在帖子里提到了你。',
+      MentionTab.reply => '回复列表的跳转已经尽力了（）',
       MentionTab.comment => '一个似乎没什么用的列表，但既然给了那就放在这里吧（',
       MentionTab.light => '看看是不是裂天又来送祝福了',
       MentionTab.privateMessage => '查看最近私信会话，也可以切换到未读优先处理。',
@@ -312,7 +439,8 @@ class _MessagesPageState extends State<MessagesPage>
       body: SafeArea(
         child: AnimatedBuilder(
           animation: Listenable.merge(<Listenable>[
-            _replyViewModel,
+            _webReplyViewModel,
+            _mobileReplyViewModel,
             _commentViewModel,
             _lightViewModel,
             _privateMessageViewModel,
@@ -334,15 +462,11 @@ class _MessagesPageState extends State<MessagesPage>
                     index: _currentTab.index,
                     children: [
                       _ReplyMessagesTab(
-                        viewModel: _replyViewModel,
+                        viewModel: _activeReplyViewModel,
+                        source: _replySource,
+                        canUseMobileSource: _canUseMobileReplySource,
                         onOpenReply: (reply) {
                           unawaited(_handleMentionReplyTap(reply));
-                        },
-                      ),
-                      _ReplyMessagesTab(
-                        viewModel: _commentViewModel,
-                        onOpenReply: (reply) {
-                          unawaited(_handleMentionCommentTap(reply));
                         },
                       ),
                       _LightMessagesTab(
@@ -355,6 +479,13 @@ class _MessagesPageState extends State<MessagesPage>
                         viewModel: _privateMessageViewModel,
                         isLoggedIn: isPrivateMessageLoggedIn,
                         onOpenConversation: _openConversation,
+                      ),
+                      _ReplyListPane(
+                        keySuffix: 'comment',
+                        viewModel: _commentViewModel,
+                        onOpenReply: (reply) {
+                          unawaited(_handleMentionCommentTap(reply));
+                        },
                       ),
                     ],
                   ),
@@ -448,18 +579,8 @@ class _MessagesTabBar extends StatelessWidget {
               child: _MessagesTabLabel(
                 badgeKeySuffix: 'reply',
                 icon: Icons.alternate_email_rounded,
-                label: '提到我的',
+                label: '回复',
                 unreadCount: replyUnreadCount,
-                badgeTone: _MessagesTabBadgeTone.alert,
-              ),
-            ),
-            Tab(
-              height: 46,
-              child: _MessagesTabLabel(
-                badgeKeySuffix: 'comment',
-                icon: Icons.chat_bubble_outline_rounded,
-                label: '评论',
-                unreadCount: commentUnreadCount,
                 badgeTone: _MessagesTabBadgeTone.alert,
               ),
             ),
@@ -480,6 +601,16 @@ class _MessagesTabBar extends StatelessWidget {
                 icon: Icons.mail_outline_rounded,
                 label: '私信',
                 unreadCount: privateUnreadCount,
+                badgeTone: _MessagesTabBadgeTone.alert,
+              ),
+            ),
+            Tab(
+              height: 46,
+              child: _MessagesTabLabel(
+                badgeKeySuffix: 'comment',
+                icon: Icons.chat_bubble_outline_rounded,
+                label: '谜之列表',
+                unreadCount: commentUnreadCount,
                 badgeTone: _MessagesTabBadgeTone.alert,
               ),
             ),
@@ -571,16 +702,48 @@ class _MessagesTabBadge extends StatelessWidget {
   }
 }
 
-class _ReplyMessagesTab<VM extends MentionViewModel<MentionReply>>
-    extends StatelessWidget {
-  final VM viewModel;
+class _ReplyMessagesTab extends StatelessWidget {
+  final MentionViewModel<MentionReply> viewModel;
+  final ReplyMessageSourcePreference source;
+  final bool canUseMobileSource;
   final ValueChanged<MentionReply> onOpenReply;
 
-  const _ReplyMessagesTab({required this.viewModel, required this.onOpenReply});
+  const _ReplyMessagesTab({
+    required this.viewModel,
+    required this.source,
+    required this.canUseMobileSource,
+    required this.onOpenReply,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return MentionListSection<MentionReply, VM>(
+    if (source == ReplyMessageSourcePreference.mobile && !canUseMobileSource) {
+      return const _MobileReplySourceUnavailableState();
+    }
+
+    return _ReplyListPane(
+      keySuffix: 'reply-${source.name}',
+      viewModel: viewModel,
+      onOpenReply: onOpenReply,
+    );
+  }
+}
+
+class _ReplyListPane extends StatelessWidget {
+  final String keySuffix;
+  final MentionViewModel<MentionReply> viewModel;
+  final ValueChanged<MentionReply> onOpenReply;
+
+  const _ReplyListPane({
+    required this.keySuffix,
+    required this.viewModel,
+    required this.onOpenReply,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return MentionListSection<MentionReply, MentionViewModel<MentionReply>>(
+      key: ValueKey<String>('reply-message-list-$keySuffix'),
       viewModel: viewModel,
       bottomInset: 16,
       buildListSliver: (context, viewModel) => MentionReplyListWidget(
@@ -589,6 +752,39 @@ class _ReplyMessagesTab<VM extends MentionViewModel<MentionReply>>
         hasNextPage: viewModel.hasNextPage,
         isLoading: viewModel.isLoading,
         onReplyTap: onOpenReply,
+      ),
+    );
+  }
+}
+
+class _MobileReplySourceUnavailableState extends StatelessWidget {
+  const _MobileReplySourceUnavailableState();
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.phone_android_rounded,
+              size: 56,
+              color: colorScheme.outline,
+            ),
+            const SizedBox(height: 14),
+            Text(
+              '登录后可查看手机源消息。',
+              style: textTheme.bodyLarge?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

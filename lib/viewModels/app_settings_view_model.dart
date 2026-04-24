@@ -223,6 +223,14 @@ class AppSettingsViewModel extends ChangeNotifier {
     );
   }
 
+  Future<void> updateReplyMessageSource(
+    ReplyMessageSourcePreference replyMessageSource,
+  ) {
+    return _applyAndPersist(
+      _settings.copyWith(replyMessageSource: replyMessageSource),
+    );
+  }
+
   Future<void> updateImageSaveDirectoryPath(String? imageSaveDirectoryPath) {
     return _applyAndPersist(
       _settings.copyWith(imageSaveDirectoryPath: imageSaveDirectoryPath),

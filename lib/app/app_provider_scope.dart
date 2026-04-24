@@ -14,6 +14,7 @@ import 'package:bluefish/services/message/message_follower_list_service.dart';
 import 'package:bluefish/services/message/unread_message_schema_service.dart';
 import 'package:bluefish/services/mention/mention_comment_service.dart';
 import 'package:bluefish/services/mention/mention_light_service.dart';
+import 'package:bluefish/services/mention/mention_mobile_reply_service.dart';
 import 'package:bluefish/services/mention/mention_reply_service.dart';
 import 'package:bluefish/services/private_message/private_message_detail_service.dart';
 import 'package:bluefish/services/private_message/private_message_list_service.dart';
@@ -114,6 +115,9 @@ class AppProviderScope extends StatelessWidget {
         ),
         Provider<MentionReplyService>.value(
           value: appServices.mentionReplyService,
+        ),
+        Provider<MentionMobileReplyService>.value(
+          value: appServices.mentionMobileReplyService,
         ),
         Provider<MentionCommentService>.value(
           value: appServices.mentionCommentService,

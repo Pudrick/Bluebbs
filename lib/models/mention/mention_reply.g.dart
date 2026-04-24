@@ -21,7 +21,7 @@ Map<String, dynamic> _$ReplyPicToJson(ReplyPic instance) => <String, dynamic>{
 };
 
 MentionReply _$MentionReplyFromJson(Map<String, dynamic> json) => MentionReply(
-  id: (json['id'] as num).toInt(),
+  id: (json['id'] as num?)?.toInt(),
   msgType: (json['msgType'] as num).toInt(),
   puid: (json['puid'] as num).toInt(),
   username: json['username'] as String,
@@ -33,22 +33,22 @@ MentionReply _$MentionReplyFromJson(Map<String, dynamic> json) => MentionReply(
   tid: (json['tid'] as num).toInt(),
   pid: (json['pid'] as num).toInt(),
   fid: (json['fid'] as num).toInt(),
-  topicId: (json['topicId'] as num).toInt(),
+  topicId: (json['topicId'] as num?)?.toInt() ?? 0,
   imagesList:
       (json['pics'] as List<dynamic>?)
           ?.map((e) => ReplyPic.fromJson(e as Map<String, dynamic>))
           .toList() ??
       [],
   video: (json['video'] as num?)?.toInt(),
-  quoteContent: json['quoteContent'] as String,
+  quoteContent: json['quoteContent'] as String? ?? '',
   delete: (json['delete'] as num?)?.toInt(),
   hide: (json['hide'] as num?)?.toInt(),
   auditStatus: (json['auditStatus'] as num?)?.toInt(),
   publishTimeFormatStr: json['publishTime'] as String,
   threader: json['threader'] as String?,
   followStatus: json['yrConcern'] as String?,
-  protocolThreadUrl: json['threadSchema'] as String,
-  protocolReplyUrl: json['replySchema'] as String,
+  protocolThreadUrl: json['threadSchema'] as String? ?? '',
+  protocolReplyUrl: json['replySchema'] as String? ?? '',
   publishTimeStamp: (json['updateTime'] as num).toInt(),
 );
 
