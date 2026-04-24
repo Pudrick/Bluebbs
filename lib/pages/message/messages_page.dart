@@ -271,7 +271,7 @@ class _MessagesPageState extends State<MessagesPage>
   String _buildSubtitle() {
     return switch (_currentTab) {
       MentionTab.reply => '看看谁在帖子里提到了你。',
-      MentionTab.comment => '查看别人对你回复内容的评论。',
+      MentionTab.comment => '一个似乎没什么用的列表，但既然给了那就放在这里吧（',
       MentionTab.light => '看看是不是裂天又来送祝福了',
       MentionTab.privateMessage => '查看最近私信会话，也可以切换到未读优先处理。',
     };
