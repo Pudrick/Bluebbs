@@ -1,3 +1,5 @@
+import 'package:bluefish/auth/auth_session_manager.dart';
+import 'package:bluefish/auth/auth_session_transfer_service.dart';
 import 'package:bluefish/network/api_config.dart';
 import 'package:bluefish/models/app_settings.dart';
 import 'package:bluefish/models/composer/composer_emotion_catalog.dart';
@@ -6,6 +8,7 @@ import 'package:bluefish/services/composer/emotion_config_update_service.dart';
 import 'package:bluefish/services/thread/reply_page_locator_log_sink.dart';
 import 'package:bluefish/viewModels/app_settings_view_model.dart';
 import 'package:bluefish/viewModels/composer_emotion_catalog_controller.dart';
+import 'package:bluefish/viewModels/current_user_profile_view_model.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
@@ -20,8 +23,37 @@ String _formatVideoUploadConfigRefreshIntervalHours(int hours) {
 
 enum _EmotionConfigFileAction { chooseFile, useBuiltIn }
 
-class AdvancedSettingsPage extends StatelessWidget {
-  const AdvancedSettingsPage({super.key});
+enum _AuthSessionTransferAction { export, import }
+
+class AdvancedSettingsPage extends StatefulWidget {
+  final AuthSessionTransferService? authSessionTransferService;
+
+  const AdvancedSettingsPage({super.key, this.authSessionTransferService});
+
+  @override
+  State<AdvancedSettingsPage> createState() => _AdvancedSettingsPageState();
+}
+
+class _AdvancedSettingsPageState extends State<AdvancedSettingsPage> {
+  late AuthSessionTransferService _authSessionTransferService;
+  _AuthSessionTransferAction? _authSessionTransferAction;
+
+  @override
+  void initState() {
+    super.initState();
+    _authSessionTransferService =
+        widget.authSessionTransferService ?? AuthSessionTransferService();
+  }
+
+  @override
+  void didUpdateWidget(covariant AdvancedSettingsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.authSessionTransferService !=
+        widget.authSessionTransferService) {
+      _authSessionTransferService =
+          widget.authSessionTransferService ?? AuthSessionTransferService();
+    }
+  }
 
   Uri? _resolveRemoteEmotionConfigUri() {
     const configuredUrl = 'https://blue-fish.win/api/emotions';
@@ -40,6 +72,114 @@ class AdvancedSettingsPage extends StatelessWidget {
       return context.watch<ComposerEmotionCatalogController>();
     } on ProviderNotFoundException {
       return null;
+    }
+  }
+
+  CurrentUserProfileViewModel? _maybeReadCurrentUserProfileViewModel(
+    BuildContext context,
+  ) {
+    try {
+      return context.read<CurrentUserProfileViewModel>();
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
+  void _showMessage(BuildContext context, String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _exportLoginSession(BuildContext context) async {
+    if (_authSessionTransferAction != null) {
+      return;
+    }
+
+    setState(() {
+      _authSessionTransferAction = _AuthSessionTransferAction.export;
+    });
+    try {
+      final result = await _authSessionTransferService.exportSession(
+        context.read<AuthSessionManager>(),
+      );
+      if (result != null && context.mounted) {
+        _showMessage(
+          context,
+          '已导出 ${result.cookieCount} 个 Cookie：${result.path}',
+        );
+      }
+    } on AuthSessionTransferException catch (error) {
+      if (context.mounted) {
+        _showMessage(context, error.message);
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _authSessionTransferAction = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _importLoginSession(BuildContext context) async {
+    if (_authSessionTransferAction != null) {
+      return;
+    }
+
+    final shouldImport = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('导入登录会话'),
+          content: const Text('导入后将覆盖当前登录会话。文件中的 Cookie 会先经过登录校验，校验通过后才会保存。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('选择文件'),
+            ),
+          ],
+        );
+      },
+    );
+    if (shouldImport != true || !context.mounted) {
+      return;
+    }
+
+    setState(() {
+      _authSessionTransferAction = _AuthSessionTransferAction.import;
+    });
+    try {
+      final result = await _authSessionTransferService.importSession(
+        context.read<AuthSessionManager>(),
+      );
+      if (result == null || !context.mounted) {
+        return;
+      }
+
+      await _maybeReadCurrentUserProfileViewModel(
+        context,
+      )?.refreshProfile(force: true);
+      if (context.mounted) {
+        _showMessage(
+          context,
+          '已从 ${result.fileName} 导入 ${result.cookieCount} 个 Cookie。',
+        );
+      }
+    } on AuthSessionTransferException catch (error) {
+      if (context.mounted) {
+        _showMessage(context, error.message);
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _authSessionTransferAction = null;
+        });
+      }
     }
   }
 
@@ -419,6 +559,55 @@ class AdvancedSettingsPage extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 16),
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  children: [
+                    ListTile(
+                      key: const ValueKey(
+                        'advanced-settings-export-login-session',
+                      ),
+                      leading: const Icon(Icons.file_upload_outlined),
+                      title: const Text('导出登录会话'),
+                      subtitle: const Text(
+                        '保存为明文 JSON。文件内含可直接用于登录的 Cookie，请妥善保管。',
+                      ),
+                      trailing:
+                          _authSessionTransferAction ==
+                              _AuthSessionTransferAction.export
+                          ? const SizedBox.square(
+                              dimension: 24,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.chevron_right_rounded),
+                      onTap: _authSessionTransferAction == null
+                          ? () => _exportLoginSession(context)
+                          : null,
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      key: const ValueKey(
+                        'advanced-settings-import-login-session',
+                      ),
+                      leading: const Icon(Icons.file_download_outlined),
+                      title: const Text('导入登录会话'),
+                      subtitle: const Text('选择此前导出的 JSON；校验通过后覆盖当前登录会话。'),
+                      trailing:
+                          _authSessionTransferAction ==
+                              _AuthSessionTransferAction.import
+                          ? const SizedBox.square(
+                              dimension: 24,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.chevron_right_rounded),
+                      onTap: _authSessionTransferAction == null
+                          ? () => _importLoginSession(context)
+                          : null,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
               Card(
                 clipBehavior: Clip.antiAlias,
                 child: ListTile(
