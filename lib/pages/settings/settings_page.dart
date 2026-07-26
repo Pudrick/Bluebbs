@@ -1,5 +1,6 @@
 import 'package:bluefish/auth/auth_session_manager.dart';
 import 'package:bluefish/auth/web_login_session_service.dart';
+import 'package:bluefish/auth/windows_edge_login_service.dart';
 import 'package:bluefish/models/app_settings.dart';
 import 'package:bluefish/pages/settings/debug_cookie_page.dart';
 import 'package:bluefish/router/app_routes.dart';
@@ -57,7 +58,7 @@ class SettingsPage extends StatelessWidget {
       builder: (dialogContext) {
         return AlertDialog(
           title: const Text('退出登录'),
-          content: const Text('这会清除应用保存的登录会话和内嵌网页登录 Cookie。'),
+          content: const Text('这会清除应用保存的登录会话和网页登录 Cookie。'),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -77,6 +78,9 @@ class SettingsPage extends StatelessWidget {
     }
 
     try {
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
+        await WindowsEdgeLoginService().clearCookies();
+      }
       await WebLoginCookieStore().clearAllCookies();
       await authSessionManager.clearLoginCookies();
       if (!context.mounted) {
@@ -94,9 +98,7 @@ class SettingsPage extends StatelessWidget {
 
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(content: Text('已清除应用会话，内嵌网页登录态可能仍需手动刷新。')),
-        );
+        ..showSnackBar(const SnackBar(content: Text('已清除应用会话，网页登录态可能仍需手动刷新。')));
     }
   }
 

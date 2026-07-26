@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bluefish/auth/auth_cookie_jar.dart';
 import 'package:bluefish/auth/auth_session_manager.dart';
 import 'package:bluefish/auth/web_login_session_service.dart';
+import 'package:bluefish/auth/windows_edge_login_service.dart';
 import 'package:bluefish/network/api_config.dart';
 import 'package:bluefish/router/app_routes.dart';
 import 'package:bluefish/viewModels/current_user_profile_view_model.dart';
@@ -64,15 +65,19 @@ class LoginPageView extends StatefulWidget {
 }
 
 class _LoginPageViewState extends State<LoginPageView> {
-  final WebLoginCookieStore _cookieStore = WebLoginCookieStore();
+  late WebLoginCookieStore _cookieStore;
   final WebLoginSessionValidator _validator = WebLoginSessionValidator();
   final BbsCommunityCookieBootstrapService _communityCookieBootstrapService =
       BbsCommunityCookieBootstrapService();
 
   InAppWebViewController? _webViewController;
+  WindowsEdgeLoginService? _windowsEdgeLoginService;
   double _loadingProgress = 0;
   bool _isPageLoading = true;
   bool _isSyncingCookies = false;
+  bool _isOpeningWindowsEdgeWindow = false;
+  bool _isWindowsEdgeWindowOpen = false;
+  bool _isCompletingLogin = false;
   String _statusText = '在网页中完成登录后，应用会自动尝试同步登录状态。';
   DateTime? _lastAutoSyncAt;
   DateTime? _lastLandingInterceptionAt;
@@ -106,7 +111,16 @@ class _LoginPageViewState extends State<LoginPageView> {
   @override
   void initState() {
     super.initState();
+    _cookieStore = WebLoginCookieStore();
     _cookieStore.resetSessionCapture();
+    if (_isWindowsPlatform) {
+      _windowsEdgeLoginService = WindowsEdgeLoginService();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          unawaited(_initializeWindowsEdgeLogin());
+        }
+      });
+    }
     if (_shouldObservePostLoginLanding) {
       _statusText = '登录完成后会自动同步登录状态，若失败可手动点击“同步登录状态”。';
     }
@@ -114,9 +128,91 @@ class _LoginPageViewState extends State<LoginPageView> {
 
   @override
   void dispose() {
+    _isCompletingLogin = true;
     _cancelPendingPostLoginAutoSync();
+    final windowsEdgeLoginService = _windowsEdgeLoginService;
+    if (windowsEdgeLoginService != null) {
+      unawaited(windowsEdgeLoginService.closeCookieAccess());
+    }
     _validator.dispose();
     super.dispose();
+  }
+
+  Future<void> _initializeWindowsEdgeLogin() async {
+    await _syncLoginState(autoTriggered: true);
+    if (!mounted || _isCompletingLogin) {
+      return;
+    }
+    await _windowsEdgeLoginService?.closeCookieAccess();
+    await _openWindowsEdgeLoginWindow();
+  }
+
+  Future<void> _openWindowsEdgeLoginWindow() async {
+    final service = _windowsEdgeLoginService;
+    if (service == null ||
+        _isOpeningWindowsEdgeWindow ||
+        _isWindowsEdgeWindowOpen) {
+      return;
+    }
+
+    setState(() {
+      _isOpeningWindowsEdgeWindow = true;
+      _isPageLoading = true;
+      _loadingProgress = 0;
+      _statusText = '正在打开 Edge 登录窗口...';
+    });
+
+    try {
+      final process = await service.openLoginWindow(LoginPageView.loginUri);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _isWindowsEdgeWindowOpen = true;
+        _isPageLoading = false;
+        _loadingProgress = 1;
+        _statusText = '请在 Edge 中完成登录，成功后关闭登录窗口。';
+      });
+      unawaited(_waitForWindowsEdgeLoginWindow(process));
+    } catch (_) {
+      _updateStatus('打开 Edge 登录窗口失败，请确认 Edge 已正确安装。');
+      if (mounted) {
+        _showMessage('打开 Edge 登录窗口失败，请确认 Edge 已正确安装。');
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isOpeningWindowsEdgeWindow = false;
+          _isPageLoading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _waitForWindowsEdgeLoginWindow(
+    WindowsEdgeLoginProcess process,
+  ) async {
+    await process.exitCode;
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _isWindowsEdgeWindowOpen = false;
+      _statusText = 'Edge 登录窗口已关闭，正在同步登录状态...';
+    });
+    await _syncLoginState(autoTriggered: true);
+  }
+
+  Future<void> _prepareWindowsEdgeCookieStore() async {
+    if (!_isWindowsPlatform) {
+      return;
+    }
+    final service = _windowsEdgeLoginService;
+    if (service == null) {
+      throw StateError('Edge 登录服务尚未初始化。');
+    }
+    final cookieManager = await service.openCookieAccess();
+    _cookieStore = WebLoginCookieStore(cookieManager: cookieManager);
   }
 
   Future<void> _syncLoginState({bool autoTriggered = false}) async {
@@ -126,12 +222,21 @@ class _LoginPageViewState extends State<LoginPageView> {
 
     final authSessionManager = context.read<AuthSessionManager>();
 
+    if (_isWindowsPlatform && _isWindowsEdgeWindowOpen) {
+      _updateStatus('请先在 Edge 中完成登录并关闭登录窗口。');
+      if (!autoTriggered && mounted) {
+        _showMessage('登录成功后请关闭 Edge 登录窗口，再同步登录状态。');
+      }
+      return;
+    }
+
     setState(() {
       _isSyncingCookies = true;
       _statusText = autoTriggered ? '正在检测网页登录状态...' : '正在同步登录状态...';
     });
 
     try {
+      await _prepareWindowsEdgeCookieStore();
       final cookies = await _cookieStore.getAllCookies();
       final cookieJar = AuthCookieJar.fromCookies(cookies);
       if (cookieJar.isEmpty) {
@@ -207,6 +312,12 @@ class _LoginPageViewState extends State<LoginPageView> {
       return;
     }
 
+    if (_isWindowsPlatform && _isWindowsEdgeWindowOpen) {
+      _updateStatus('请先关闭 Edge 登录窗口，再重新开始登录。');
+      _showMessage('请先关闭 Edge 登录窗口。');
+      return;
+    }
+
     final authSessionManager = context.read<AuthSessionManager>();
     _cancelPendingPostLoginAutoSync();
 
@@ -216,12 +327,20 @@ class _LoginPageViewState extends State<LoginPageView> {
     });
 
     try {
+      await _prepareWindowsEdgeCookieStore();
       await _cookieStore.clearAllCookies();
       await authSessionManager.clearLoginCookies();
       await InAppWebViewController.clearAllCache();
-      await _webViewController?.loadUrl(
-        urlRequest: URLRequest(url: WebUri(LoginPageView.loginUri.toString())),
-      );
+      if (_isWindowsPlatform) {
+        await _windowsEdgeLoginService?.closeCookieAccess();
+        await _openWindowsEdgeLoginWindow();
+      } else {
+        await _webViewController?.loadUrl(
+          urlRequest: URLRequest(
+            url: WebUri(LoginPageView.loginUri.toString()),
+          ),
+        );
+      }
       _updateStatus('已清空网页登录状态，请重新登录。');
     } catch (_) {
       _updateStatus('清空网页登录状态失败，请稍后重试。');
@@ -238,7 +357,11 @@ class _LoginPageViewState extends State<LoginPageView> {
   }
 
   Future<void> _reloadPage() async {
-    await _webViewController?.reload();
+    if (_isWindowsPlatform) {
+      await _openWindowsEdgeLoginWindow();
+    } else {
+      await _webViewController?.reload();
+    }
     if (!mounted) {
       return;
     }
@@ -400,16 +523,16 @@ class _LoginPageViewState extends State<LoginPageView> {
   }
 
   Future<void> _completeLoginFlow() async {
-    // On Windows, the flutter_inappwebview native destructor calls
-    // DestroyWindow before webViewController->Close, which is the
-    // reverse of what WebView2 requires. Stop the WebView first to
-    // put it in a quiescent state and reduce the chance of a native
-    // crash during disposal.
-    final controller = _webViewController;
-    if (controller != null) {
-      try {
-        await controller.stopLoading();
-      } catch (_) {}
+    _isCompletingLogin = true;
+    if (_isWindowsPlatform) {
+      await _windowsEdgeLoginService?.closeCookieAccess();
+    } else {
+      final controller = _webViewController;
+      if (controller != null) {
+        try {
+          await controller.stopLoading();
+        } catch (_) {}
+      }
     }
 
     if (!mounted) {
@@ -470,10 +593,33 @@ class _LoginPageViewState extends State<LoginPageView> {
     unawaited(profileViewModel.refreshProfile(force: true));
   }
 
+  Widget _buildWindowsLoginBrowserSurface() {
+    return Center(
+      child: FilledButton.icon(
+        onPressed:
+            _isSyncingCookies ||
+                _isOpeningWindowsEdgeWindow ||
+                _isWindowsEdgeWindowOpen
+            ? null
+            : () => unawaited(_openWindowsEdgeLoginWindow()),
+        icon: _isOpeningWindowsEdgeWindow
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.open_in_new_rounded),
+        label: Text(_isWindowsEdgeWindowOpen ? '登录窗口已打开' : '打开登录窗口'),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final loginGuideText = _shouldObservePostLoginLanding
+    final loginGuideText = _isWindowsPlatform
+        ? '请在 Edge 登录窗口中完成验证和登录，成功后关闭窗口，应用会自动同步登录状态。'
+        : _shouldObservePostLoginLanding
         ? '检测到登录成功跳转后会自动同步并校验，若失败仍可手动点击“同步登录状态”。'
         : '打开虎扑登录页后，自动校验登录是否生效。';
 
@@ -593,89 +739,93 @@ class _LoginPageViewState extends State<LoginPageView> {
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(28),
-                    child: InAppWebView(
-                      initialUrlRequest: URLRequest(
-                        url: WebUri(LoginPageView.loginUri.toString()),
-                      ),
-                      initialSettings: InAppWebViewSettings(
-                        javaScriptEnabled: true,
-                        transparentBackground: false,
-                        useShouldOverrideUrlLoading:
-                            _shouldObservePostLoginLanding,
-                        mediaPlaybackRequiresUserGesture: false,
-                        allowsBackForwardNavigationGestures: true,
-                        thirdPartyCookiesEnabled: true,
-                        userAgent: _webViewUserAgent,
-                      ),
-                      onWebViewCreated: (controller) {
-                        _webViewController = controller;
-                        _cookieStore.resetSessionCapture();
-                        _captureCookiesForUri(LoginPageView.loginUri);
-                      },
-                      onLoadStart: (controller, url) {
-                        if (!mounted) {
-                          return;
-                        }
-                        setState(() {
-                          _isPageLoading = true;
-                          _loadingProgress = 0;
-                        });
-                        _captureCookiesForWebUri(url);
-                      },
-                      onLoadStop: (controller, url) {
-                        if (!mounted) {
-                          return;
-                        }
-                        setState(() {
-                          _isPageLoading = false;
-                          _loadingProgress = 1;
-                        });
-                        _captureCookiesForWebUri(url);
-                        _scheduleAutoSync();
-                      },
-                      onProgressChanged: (controller, progress) {
-                        if (!mounted) {
-                          return;
-                        }
-                        setState(() {
-                          _loadingProgress = progress / 100;
-                          _isPageLoading = progress < 100;
-                        });
-                      },
-                      onUpdateVisitedHistory: (controller, url, isReload) {
-                        _captureCookiesForWebUri(url);
-                        _scheduleAutoSync();
-                      },
-                      onCreateWindow: _handleCreateWindow,
-                      onLoadResource: (controller, resource) {
-                        _captureCookiesForWebUri(resource.url);
-                      },
-                      shouldOverrideUrlLoading: _shouldObservePostLoginLanding
-                          ? _handleShouldOverrideUrlLoading
-                          : null,
-                      onCloseWindow: (controller) {
-                        _cookieStore.freezeCapturedCookies();
-                        if (_isWindowsPlatform) {
-                          _updateStatus('检测到网页登录流程结束，请点击“同步登录状态”。');
-                          return;
-                        }
+                    child: _isWindowsPlatform
+                        ? _buildWindowsLoginBrowserSurface()
+                        : InAppWebView(
+                            initialUrlRequest: URLRequest(
+                              url: WebUri(LoginPageView.loginUri.toString()),
+                            ),
+                            initialSettings: InAppWebViewSettings(
+                              javaScriptEnabled: true,
+                              transparentBackground: false,
+                              useShouldOverrideUrlLoading:
+                                  _shouldObservePostLoginLanding,
+                              mediaPlaybackRequiresUserGesture: false,
+                              allowsBackForwardNavigationGestures: true,
+                              thirdPartyCookiesEnabled: true,
+                              userAgent: _webViewUserAgent,
+                            ),
+                            onWebViewCreated: (controller) {
+                              _webViewController = controller;
+                              _cookieStore.resetSessionCapture();
+                              _captureCookiesForUri(LoginPageView.loginUri);
+                            },
+                            onLoadStart: (controller, url) {
+                              if (!mounted) {
+                                return;
+                              }
+                              setState(() {
+                                _isPageLoading = true;
+                                _loadingProgress = 0;
+                              });
+                              _captureCookiesForWebUri(url);
+                            },
+                            onLoadStop: (controller, url) {
+                              if (!mounted) {
+                                return;
+                              }
+                              setState(() {
+                                _isPageLoading = false;
+                                _loadingProgress = 1;
+                              });
+                              _captureCookiesForWebUri(url);
+                              _scheduleAutoSync();
+                            },
+                            onProgressChanged: (controller, progress) {
+                              if (!mounted) {
+                                return;
+                              }
+                              setState(() {
+                                _loadingProgress = progress / 100;
+                                _isPageLoading = progress < 100;
+                              });
+                            },
+                            onUpdateVisitedHistory:
+                                (controller, url, isReload) {
+                                  _captureCookiesForWebUri(url);
+                                  _scheduleAutoSync();
+                                },
+                            onCreateWindow: _handleCreateWindow,
+                            onLoadResource: (controller, resource) {
+                              _captureCookiesForWebUri(resource.url);
+                            },
+                            shouldOverrideUrlLoading:
+                                _shouldObservePostLoginLanding
+                                ? _handleShouldOverrideUrlLoading
+                                : null,
+                            onCloseWindow: (controller) {
+                              _cookieStore.freezeCapturedCookies();
+                              if (_isWindowsPlatform) {
+                                _updateStatus('检测到网页登录流程结束，请点击“同步登录状态”。');
+                                return;
+                              }
 
-                        _lastLandingInterceptionAt = DateTime.now();
-                        _updateStatus('网页登录流程结束，正在自动同步登录状态...');
-                        _schedulePostLoginAutoSync(
-                          hasLikelySessionCookie: false,
-                        );
-                      },
-                      onReceivedError: (controller, request, error) {
-                        _updateStatus('页面加载失败，请检查网络后重试。');
-                      },
-                      onReceivedHttpError:
-                          (controller, request, errorResponse) {
-                            _updateStatus(
-                              '登录页返回异常状态码 ${errorResponse.statusCode ?? '-'}。',
-                            );
-                          },
-                    ),
+                              _lastLandingInterceptionAt = DateTime.now();
+                              _updateStatus('网页登录流程结束，正在自动同步登录状态...');
+                              _schedulePostLoginAutoSync(
+                                hasLikelySessionCookie: false,
+                              );
+                            },
+                            onReceivedError: (controller, request, error) {
+                              _updateStatus('页面加载失败，请检查网络后重试。');
+                            },
+                            onReceivedHttpError:
+                                (controller, request, errorResponse) {
+                                  _updateStatus(
+                                    '登录页返回异常状态码 ${errorResponse.statusCode ?? '-'}。',
+                                  );
+                                },
+                          ),
                   ),
                 ),
               ),
