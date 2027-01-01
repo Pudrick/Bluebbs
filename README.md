@@ -1,1 +1,2 @@
-An open-source and cross-platform bengban client.
+An open-source and cross-platform bbs client.
+
