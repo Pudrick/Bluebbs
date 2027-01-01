@@ -9,6 +9,7 @@ import '../models/composer/composer_normalized_rich_text_document.dart';
 import '../models/composer/quill_embed_models.dart';
 import '../models/composer/quill_draft_utils.dart';
 import '../models/composer/rich_text_composer_content.dart';
+import '../services/composer/composer_clipboard_image_service.dart';
 import '../services/composer/content_export_service.dart';
 import '../services/composer/composer_image_picker_service.dart';
 import '../services/composer/composer_image_upload_service.dart';
@@ -20,6 +21,7 @@ import '../services/composer/vote_crop_temp_file_service.dart';
 
 class RichTextComposerController extends ChangeNotifier {
   final ThreadVideoUploadService _videoUploadService;
+  final ComposerClipboardImageService? _clipboardImageService;
   final ComposerImagePickerService _imagePickerService;
   final ComposerImageUploadService _imageUploadService;
   final ContentExportService _contentExportService;
@@ -39,6 +41,7 @@ class RichTextComposerController extends ChangeNotifier {
   String? _statusMessage;
   bool _isApplyingProgrammaticRichTextUpdate = false;
   bool _isNormalizingCollapsedSelection = false;
+  bool _isPastingClipboardImage = false;
   bool _isDisposed = false;
   _SubmitBuildSnapshot? _cachedSubmitBuildSnapshot;
 
@@ -47,6 +50,7 @@ class RichTextComposerController extends ChangeNotifier {
   RichTextComposerController({
     RichTextComposerContent? initialContent,
     ThreadVideoUploadService? videoUploadService,
+    ComposerClipboardImageService? clipboardImageService,
     ComposerImagePickerService? imagePickerService,
     ComposerImageUploadService? imageUploadService,
     ContentExportService? contentExportService,
@@ -63,6 +67,7 @@ class RichTextComposerController extends ChangeNotifier {
     String videoUploadFailedMessage = '视频附件上传失败。',
   }) : _videoUploadService =
            videoUploadService ?? const StubThreadVideoUploadService(),
+       _clipboardImageService = clipboardImageService,
        _imagePickerService =
            imagePickerService ?? DeviceComposerImagePickerService(),
        _imageUploadService =
@@ -88,6 +93,16 @@ class RichTextComposerController extends ChangeNotifier {
     _controller = quill.QuillController(
       document: _documentFromDeltaJson(_content.deltaJson),
       selection: const TextSelection.collapsed(offset: 0),
+      config: quill.QuillControllerConfig(
+        // ignore: experimental_member_use
+        clipboardConfig: clipboardImageService == null
+            ? null
+            // ignore: experimental_member_use
+            : quill.QuillClipboardConfig(
+                // ignore: experimental_member_use
+                onClipboardPaste: _pasteClipboardImage,
+              ),
+      ),
     )..addListener(_handleRichTextChanged);
   }
 
@@ -412,6 +427,42 @@ class RichTextComposerController extends ChangeNotifier {
     }
 
     _insertPickedImage(imagePayload);
+  }
+
+  Future<bool> _pasteClipboardImage() async {
+    final clipboardImageService = _clipboardImageService;
+    if (clipboardImageService == null) {
+      return false;
+    }
+    if (_isPastingClipboardImage) {
+      return true;
+    }
+
+    _isPastingClipboardImage = true;
+    try {
+      final pickedImage = await clipboardImageService.getClipboardImage();
+      if (_isDisposed) {
+        return true;
+      }
+      if (pickedImage == null) {
+        return false;
+      }
+
+      _insertPickedImage(_createImageAttachmentPayload(pickedImage));
+      return true;
+    } on ComposerClipboardImageException catch (error) {
+      if (!_isDisposed) {
+        setStatusMessage(error.message);
+      }
+      return true;
+    } catch (_) {
+      if (!_isDisposed) {
+        setStatusMessage('粘贴图片失败，请稍后再试。');
+      }
+      return true;
+    } finally {
+      _isPastingClipboardImage = false;
+    }
   }
 
   Future<BluefishImagePlaceholderEmbedData?> pickImageForDetailsEmbed() async {

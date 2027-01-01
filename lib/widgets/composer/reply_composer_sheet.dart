@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -8,6 +9,7 @@ import '../../models/composer/quill_embed_models.dart';
 import '../../models/composer/reply_draft.dart';
 import '../../models/composer/thread_draft.dart';
 import '../../network/http_client.dart';
+import '../../services/composer/composer_clipboard_image_service.dart';
 import '../../services/composer/composer_image_picker_service.dart';
 import '../../services/composer/composer_image_upload_service.dart';
 import '../../services/composer/thread_publish_service.dart';
@@ -75,6 +77,7 @@ Future<ReplyComposerSubmitResult?> showReplyComposerSheet({
   String? contextPreview,
   bool allowVideoAttachments = false,
   bool closeOnSubmit = true,
+  ComposerClipboardImageService? clipboardImageService,
   ComposerImagePickerService? imagePickerService,
   ComposerImageUploadService? imageUploadService,
   VoteCreateService? voteCreateService,
@@ -105,6 +108,7 @@ Future<ReplyComposerSubmitResult?> showReplyComposerSheet({
         contextPreview: contextPreview,
         allowVideoAttachments: allowVideoAttachments,
         closeOnSubmit: closeOnSubmit,
+        clipboardImageService: clipboardImageService,
         imagePickerService: imagePickerService,
         imageUploadService: imageUploadService,
         voteCreateService: voteCreateService,
@@ -125,6 +129,7 @@ class ReplyComposerSheet extends StatefulWidget {
   final String? contextPreview;
   final bool allowVideoAttachments;
   final bool closeOnSubmit;
+  final ComposerClipboardImageService? clipboardImageService;
   final ComposerImagePickerService? imagePickerService;
   final ComposerImageUploadService? imageUploadService;
   final VoteCreateService? voteCreateService;
@@ -142,6 +147,7 @@ class ReplyComposerSheet extends StatefulWidget {
     this.contextPreview,
     this.allowVideoAttachments = false,
     this.closeOnSubmit = true,
+    this.clipboardImageService,
     this.imagePickerService,
     this.imageUploadService,
     this.voteCreateService,
@@ -190,6 +196,11 @@ class _ReplyComposerSheetState extends State<ReplyComposerSheet>
         widget.voteCreateService ?? _buildDefaultVoteCreateService();
     _composer = RichTextComposerController(
       videoUploadService: _buildDefaultVideoUploadService(),
+      clipboardImageService:
+          widget.clipboardImageService ??
+          (defaultTargetPlatform == TargetPlatform.windows
+              ? const PlatformComposerClipboardImageService()
+              : null),
       imagePickerService: widget.imagePickerService,
       imageUploadService:
           widget.imageUploadService ?? _buildDefaultImageUploadService(),
